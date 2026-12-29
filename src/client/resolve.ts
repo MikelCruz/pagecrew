@@ -1,33 +1,10 @@
 import { memoSuspects } from "../shared/memos";
 import { type OriginStore, sameOwner, STORE_KEY } from "../shared/origin";
+import { COMPONENTS, ELEMENTS, type Fiber, HOSTS, isHidden, MEMO, PROVIDER, SIMPLE_MEMO } from "./fiber";
+import { findPainted, type Painted } from "./painted";
 
 /** The elements of one appearance of a file on the page. */
 export type Group = Element[];
-
-/** The few fields of React's internal tree this module relies on, same in React 18 and 19. */
-interface Fiber {
-  tag: number;
-  type: unknown;
-  memoizedProps: unknown;
-  memoizedState: unknown;
-  stateNode: unknown;
-  child: Fiber | null;
-  sibling: Fiber | null;
-  alternate: Fiber | null;
-  pendingProps?: unknown;
-  _debugOwner?: Fiber | null;
-  _debugSource?: object | null; // React 18
-  _debugStack?: object | null; // React 19
-}
-
-// React's work tags.
-const HOSTS = new Set([5, 26, 27]); // plain, hoistable and singleton DOM elements
-const COMPONENTS = new Set([0, 1, 2, 11, 14, 15]); // functions, classes, forwardRef, memo
-const MEMO = 14; // its child fiber is the same element again, with props that may be older
-const SIMPLE_MEMO = 15; // one fiber, which keeps the old props when it skips a render
-const OFFSCREEN = 22; // Suspense content; it has state while hidden
-// Fibers made from an element and holding its props. The rest are fragments, text and internals.
-const ELEMENTS = new Set([...HOSTS, ...COMPONENTS, 8, 9, 10, 12, 13, 16]);
 
 interface Visit {
   fiber: Fiber;
@@ -121,18 +98,6 @@ function walk(store: OriginStore, visit: (visited: Visit) => boolean): void {
   for (const root of findRoots(store)) descend(root, root, null);
 }
 
-function isHidden(fiber: Fiber): boolean {
-  return fiber.tag === OFFSCREEN && fiber.memoizedState !== null;
-}
-
-function outermostElements(fiber: Fiber): Group {
-  if (HOSTS.has(fiber.tag)) return fiber.stateNode ? [fiber.stateNode as Element] : [];
-  const elements: Group = [];
-  if (isHidden(fiber)) return elements;
-  for (let child = fiber.child; child; child = child.sibling) elements.push(...outermostElements(child));
-  return elements;
-}
-
 /**
  * Whether an element is lost for a file: of unknown origin, or made by another file with
  * createElement, which may be building again one of this file.
@@ -172,31 +137,48 @@ function isMarked(store: OriginStore, fiber: Fiber, file: string): boolean {
   );
 }
 
-function group(matches: Visit[]): Group[] {
+interface Match extends Visit {
+  painted: Painted | undefined;
+}
+
+function group(matches: Match[]): Group[] {
   const groups = new Map<Fiber, Group>();
-  for (const { fiber, instance } of matches) {
-    const elements = outermostElements(fiber);
-    if (elements.length === 0) continue;
+  for (const { painted, instance } of matches) {
+    if (!painted || painted.elements.length === 0) continue;
     const existing = groups.get(instance);
-    if (existing) existing.push(...elements);
-    else groups.set(instance, elements);
+    if (existing) existing.push(...painted.elements);
+    else groups.set(instance, [...painted.elements]);
   }
   return [...groups.values()];
 }
 
 function resolveAbsolute(store: OriginStore, file: string): Group[] {
-  const matches: Visit[] = [];
+  if (store.hidden.has(file)) return [];
+  const matches: Match[] = [];
   const lost: Visit[] = [];
+  /** What is below a match, where only the content its component received is left to search. */
+  const covered = new Map<Visit, Match>();
   walk(store, (visited) => {
-    if (visited.origin === file) matches.push(visited);
-    else if (isLostFor(store, visited, file)) lost.push(visited);
-    return visited.origin !== file;
+    const { fiber, origin, above } = visited;
+    const match = above ? covered.get(above) : undefined;
+    if (match && !match.painted?.received.has(fiber)) {
+      covered.set(visited, match);
+      return !HOSTS.has(fiber.tag);
+    }
+    if (origin === file && fiber.tag !== PROVIDER) {
+      const found: Match = { ...visited, painted: findPainted(store, fiber, file) };
+      matches.push(found);
+      covered.set(visited, found);
+      return found.painted !== undefined && found.painted.received.size > 0;
+    }
+    if (isLostFor(store, visited, file)) lost.push(visited);
+    return true;
   });
 
   // Any lost element that could be from this file makes the whole answer uncertain.
   const instances = new Set(matches.map(({ instance }) => instance));
   const uncertain =
-    matches.some((match) => isUnderLost(store, match, file)) ||
+    matches.some((match) => !match.painted || isUnderLost(store, match, file)) ||
     lost.some(
       ({ fiber, instance, suspects }) =>
         instances.has(instance) || suspects?.has(file) || isMarked(store, fiber, file),

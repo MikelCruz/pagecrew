@@ -78,6 +78,16 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
   await page.locator("#update").click();
   await expect(page.locator("#decisions")).toHaveAttribute("data-updates", "1");
   await judge("updated");
+  const { listed, resolved } = await page.evaluate(
+    async ({ files, clientUrl }) => {
+      const { listRenderedFiles, resolveFile } = await import(clientUrl);
+      const listed: string[] = listRenderedFiles();
+      return { listed: files.filter((file) => listed.includes(file)), resolved: files.filter((file) => resolveFile(file).length > 0) };
+    },
+    { files: adversarialCases.filter(({ state }) => state === "updated").map(({ file }) => file), clientUrl: CLIENT_URL },
+  );
+  expect(listed).toEqual(resolved);
+  expect(listed).not.toHaveLength(0);
 
   const count = (outcome: string) => verdicts.filter((verdict) => verdict.outcome === outcome).length;
   const summary = {

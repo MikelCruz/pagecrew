@@ -27,6 +27,8 @@ const store = ((globalThis as Record<symbol, unknown>)[STORE_KEY] ??= {
   values: new WeakMap(),
   owners: new WeakMap(),
   memos: new WeakMap(),
+  received: new WeakMap(),
+  hidden: new Set(),
   count: 0,
 } satisfies OriginStore) as OriginStore;
 
@@ -49,6 +51,7 @@ function note(element: ReactElement, fileName: string): void {
   // A component that forwards something it received did not write it.
   const received = isObject(owner?.pendingProps) ? (owner.pendingProps as Record<string, unknown>) : {};
   if (props.children !== received.children) mark(props.children, file);
+  if (owner) store.received.set(props, received);
   const forwarded = Object.values(received);
   for (const value of Object.values(props)) {
     if (isObject(value) && !store.values.has(value) && !forwarded.includes(value)) store.values.set(value, file);
@@ -94,4 +97,10 @@ export function createElementIn(
     // Same as above.
   }
   return element;
+}
+
+/** Called by each version of a file that hides `createElement`, or that did in the past. */
+export function setHidden(file: string, hidden: boolean): void {
+  if (hidden) store.hidden.add(file);
+  else store.hidden.delete(file);
 }

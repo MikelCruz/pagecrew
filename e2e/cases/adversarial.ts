@@ -134,7 +134,8 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "React.createElement, namespace import", file: at("shapes/reactNamespace.jsx"), state: "shapes", expected: [["#react-namespace > ul"]] },
   { name: "React.createElement kept in a variable", file: at("shapes/reactAlias.jsx"), state: "shapes", expected: [["#react-alias > ul"]] },
   // Contrived: takes createElement out of the React object by destructuring it, in a JSX file.
-  { name: "createElement destructured from React", file: at("shapes/reactDestructured.jsx"), state: "shapes", expected: [["#react-destructured > ul"]], open: true },
+  // These files get no frame, on purpose.
+  { name: "createElement destructured from React", file: at("shapes/reactDestructured.jsx"), state: "shapes", expected: [["#react-destructured > ul"]] },
   { name: "function as children, rebuilt by a library", file: at("shapes/functionChildren.jsx"), state: "shapes", expected: [["#function-children > section"]] },
   { name: "createElement under another name", file: at("shapes/aliased.jsx"), state: "shapes", expected: [["#aliased > ul"]] },
 

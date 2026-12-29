@@ -8,7 +8,8 @@ const LIMIT = 50;
 
 type Props = Record<string, unknown>;
 
-function sameProps(a: object, b: object): boolean {
+/** The comparison `memo` does by default. */
+export function sameProps(a: object, b: object): boolean {
   const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b).length &&

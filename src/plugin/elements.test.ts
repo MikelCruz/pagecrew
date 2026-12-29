@@ -1,6 +1,6 @@
 import { parseAst } from "vite";
 import { describe, expect, it } from "vitest";
-import { redirectCreateElement } from "./elements";
+import { hidesCreateElement, redirectCreateElement } from "./elements";
 
 const redirect = (code: string) => redirectCreateElement(code, "/app/A.jsx", (source) => parseAst(source));
 
@@ -55,5 +55,50 @@ describe("redirectCreateElement()", () => {
     ["a destructured shadow", 'import React from "react";\nfunction f({ a: [React] }) { return React.createElement("p"); }'],
   ])("leaves %s alone", (_name, code) => {
     expect(redirect(code)).toBeUndefined();
+  });
+});
+
+describe("hidesCreateElement()", () => {
+  const hides = (code: string) => hidesCreateElement(code, (source) => parseAst(source));
+  const byDefault = 'import React from "react";\n';
+  const byNamespace = 'import * as React from "react";\n';
+
+  it.each([
+    ["renamed", `${byDefault}const { createElement: h } = React;`],
+    ["not renamed", `${byDefault}const { createElement } = React;`],
+    ["namespace", `${byNamespace}const { createElement: h } = React;`],
+    ["default by name", 'import { default as R } from "react";\nconst { createElement: h } = R;'],
+    ["default of the namespace", `${byNamespace}const { default: { createElement: h } } = React;`],
+    ["let", `${byDefault}let { createElement: h } = React;`],
+    ["var", `${byDefault}var { useId, createElement: h } = React;`],
+    ["exported", `${byDefault}export const { createElement: h } = React;`],
+    ["with a default", `${byDefault}const { createElement: h = null } = React;`],
+    ["string key", `${byDefault}const { "createElement": h } = React;`],
+    ["unknown key", `${byDefault}const key = "createElement"; const { [key]: h } = React;`],
+    ["assignment", `${byDefault}let h; ({ createElement: h } = React);`],
+    ["inside a function", `${byDefault}function f() { const { createElement: h } = React; }`],
+    ["parameter default", `${byDefault}const f = ({ createElement: h } = React) => h("p");`],
+    ["rest", `${byDefault}const { useState, ...rest } = React;`],
+    ["another React elsewhere", `${byDefault}const f = (React) => React; const { createElement: h } = React;`],
+  ])("sees it: %s", (_name, code) => {
+    expect(hides(code)).toBe(true);
+  });
+
+  it.each([
+    ["other things", `${byDefault}const { useState } = React; React.createElement("p");`],
+    ["another package", 'import React from "preact";\nconst { createElement: h } = React; import "react";'],
+    ["a local object", 'import { useId } from "react";\nconst React = {}; const { createElement: h } = React;'],
+    ["a parameter", `${byDefault}const f = (React) => { const { createElement: h } = React; };`],
+    ["a block variable", `${byDefault}{ const React = {}; const { createElement: h } = React; }`],
+    ["a hoisted var", `${byDefault}function f() { const { createElement: h } = React; if (h) { var React = {}; } }`],
+    ["a loop variable", `${byDefault}for (const React of []) { const { createElement: h } = React; }`],
+    ["a caught error", `${byDefault}try {} catch (React) { const { createElement: h } = React; }`],
+    ["another object", `${byDefault}const { createElement: h } = document;`],
+    ["the rest of another object", `${byDefault}const f = ({ a, ...rest }) => rest;`],
+    ["a comment", `${byDefault}// const { createElement: h } = React;`],
+    ["a string", `${byDefault}const text = "const { createElement: h } = React;";`],
+    ["an import", 'import { createElement as h } from "react";'],
+  ])("is not fooled by %s", (_name, code) => {
+    expect(hides(code)).toBe(false);
   });
 });

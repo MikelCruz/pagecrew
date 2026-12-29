@@ -39,6 +39,89 @@ function boundNames(pattern: unknown): string[] {
   }
 }
 
+/** Whether an import gives the whole React object. */
+const isReactObject = (specifier: Node): boolean =>
+  specifier.type !== "ImportSpecifier" || (specifier.imported as Node).name === "default";
+
+const importsReact = (node: Node): boolean =>
+  node.type === "ImportDeclaration" && (node.source as unknown as { value: string }).value === "react";
+
+/** Name of a property in a pattern, or undefined if only running the code can tell. */
+function keyOf(property: Node): unknown {
+  const key = property.key as Node;
+  return key.type === "Identifier" && !property.computed ? key.name : key.value;
+}
+
+/** Whether taking a pattern out of React takes `createElement`, or may do so. */
+function takesCreateElement(pattern: Node): boolean {
+  if (pattern.type === "AssignmentPattern") return takesCreateElement(pattern.left as Node);
+  if (pattern.type !== "ObjectPattern") return false;
+  return (pattern.properties as Node[]).some((property) => {
+    if (property.type === "RestElement") return true;
+    const key = keyOf(property);
+    return key === undefined || key === "createElement" || (key === "default" && takesCreateElement(property.value as Node));
+  });
+}
+
+/** Whether a node declares a name for the code inside it. */
+function declares(node: Node, name: string): boolean {
+  const binds = (pattern: unknown) => boundNames(pattern).includes(name);
+  const isDeclaredBy = (statement: unknown): boolean =>
+    isNode(statement) &&
+    (statement.type === "VariableDeclaration"
+      ? (statement.declarations as Node[]).some(({ id }) => binds(id))
+      : /^(Function|Class)Declaration$/.test(statement.type) && binds(statement.id));
+
+  if (/Function/.test(node.type)) return binds(node.id) || (node.params as unknown[]).some(binds) || hasVar(node.body, name);
+  if (node.type === "ClassExpression") return binds(node.id);
+  if (node.type === "CatchClause") return binds(node.param);
+  if (node.type === "BlockStatement" || node.type === "StaticBlock") return (node.body as unknown[]).some(isDeclaredBy);
+  if (node.type === "SwitchStatement") return (node.cases as Node[]).some((item) => (item.consequent as unknown[]).some(isDeclaredBy));
+  return isDeclaredBy(node.init) || isDeclaredBy(node.left); // Loops.
+}
+
+/** Whether a function body has a `var` with this name, at any depth. */
+function hasVar(node: unknown, name: string): boolean {
+  if (Array.isArray(node)) return node.some((child) => hasVar(child, name));
+  if (!isNode(node) || /Function/.test(node.type)) return false;
+  if (node.type === "VariableDeclaration" && node.kind === "var") {
+    if ((node.declarations as Node[]).some(({ id }) => boundNames(id).includes(name))) return true;
+  }
+  return Object.values(node).some((child) => hasVar(child, name));
+}
+
+/**
+ * Whether a file destructures `createElement` from React, which hides the elements it makes
+ * with it. Works on compiled code.
+ */
+export function hidesCreateElement(code: string, parse: (code: string) => unknown): boolean {
+  if (!/["']react["']/.test(code) || !/createElement|\.\.\./.test(code)) return false;
+  const program = parse(code) as Node;
+  const reacts = new Set(
+    (program.body as Node[])
+      .filter(importsReact)
+      .flatMap((node) => (node.specifiers as Node[]).filter(isReactObject))
+      .map(({ local }) => (local as Node).name as string),
+  );
+  if (reacts.size === 0) return false;
+
+  const search = (node: Node, scopes: Node[]): boolean => {
+    const inside = [...scopes, node];
+    const isReact = (value: unknown): boolean => {
+      if (!isNode(value)) return false;
+      if (value.type === "ParenthesizedExpression") return isReact(value.expression);
+      const name = value.name as string;
+      return value.type === "Identifier" && reacts.has(name) && !inside.some((scope) => declares(scope, name));
+    };
+    if (node.type === "VariableDeclarator" && isReact(node.init) && takesCreateElement(node.id as Node)) return true;
+    if (/^Assignment/.test(node.type) && isReact(node.right) && takesCreateElement(node.left as Node)) return true;
+    return Object.values(node).some((value) =>
+      (Array.isArray(value) ? value : [value]).some((child) => isNode(child) && search(child, inside)),
+    );
+  };
+  return (program.body as Node[]).some((node) => search(node, []));
+}
+
 /**
  * Makes `createElement` note the file it is called from. Compilers use it instead of the JSX
  * runtime when a key comes after a spread. Works on compiled code and returns undefined when
@@ -62,11 +145,11 @@ export function redirectCreateElement(
   const names: string[] = [];
   const reacts = new Set<string>();
   for (const node of program.body as Node[]) {
-    if (node.type !== "ImportDeclaration" || (node.source as unknown as { value: string }).value !== "react") continue;
+    if (!importsReact(node)) continue;
     const specifiers = node.specifiers as Node[];
     specifiers.forEach((specifier, index) => {
       const local = (specifier.local as Node).name as string;
-      if (specifier.type !== "ImportSpecifier") {
+      if (isReactObject(specifier)) {
         reacts.add(local);
       } else if ((specifier.imported as Node).name === "createElement") {
         names.push(local);

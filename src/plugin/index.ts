@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite";
-import { redirectCreateElement } from "./elements";
+import { hidesCreateElement, redirectCreateElement } from "./elements";
 import { CLIENT_ID, ORIGIN_ID, ORIGIN_IMPORT } from "./origin";
 
 const apply: Plugin["apply"] = (_config, { command, isPreview }) =>
@@ -11,6 +11,8 @@ const readBuilt = (name: string) => readFile(new URL(`./${name}`, import.meta.ur
 /** Shows coding agents as live cursors on the Vite dev server. */
 export default function pagecrew(): Plugin[] {
   let root = "";
+  /** Files that have hidden `createElement` in some version: a page may still have to forget it. */
+  const everHidden = new Set<string>();
 
   return [
     {
@@ -40,7 +42,19 @@ export default function pagecrew(): Plugin[] {
       transform(code, id, options) {
         const file = id.split("?")[0];
         if (options?.ssr || !/\.[jt]sx$/.test(file) || file.includes("/node_modules/")) return;
-        const output = redirectCreateElement(code, file, (source) => this.parse(source));
+        let program: unknown;
+        const parse = (source: string) => (program ??= this.parse(source));
+        const hidden = hidesCreateElement(code, parse);
+        if (hidden) everHidden.add(file);
+        let output = redirectCreateElement(code, file, parse);
+        if (everHidden.has(file)) {
+          output = [
+            output ?? code,
+            `import { setHidden as _pagecrewHidden } from ${JSON.stringify(ORIGIN_IMPORT)};`,
+            `_pagecrewHidden(${JSON.stringify(file)}, ${hidden});`,
+            "",
+          ].join("\n");
+        }
         if (output !== undefined) return { code: output, map: null };
       },
     },

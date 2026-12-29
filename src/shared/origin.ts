@@ -26,6 +26,10 @@ export interface OriginStore {
   owners: WeakMap<object, Owner | null>;
   /** Props each file gave to `memo` elements, by the component that created them. */
   memos: WeakMap<object, Map<string, object[] | "many">>;
+  /** Props of each element, to the props of the component that created it. */
+  received: WeakMap<object, object>;
+  /** Files whose current version may create elements this cannot see. */
+  hidden: Set<string>;
   /** Grows with every element, so the client knows when to look for new roots. */
   count: number;
 }
