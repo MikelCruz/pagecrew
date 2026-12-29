@@ -72,3 +72,8 @@ export function LibClientProvider({ client, children }) {
 }
 
 export const useLibClient = () => useContext(Settings);
+
+// Shows the element it was given, or creates one.
+export function LibFallback({ given, component, label }) {
+  return given ?? createElement(component, { label });
+}

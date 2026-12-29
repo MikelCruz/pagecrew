@@ -2,11 +2,13 @@ import { useState } from "react";
 import {
   LibBareList,
   LibClientProvider,
+  LibFallback,
   LibRebuild,
   LibRoute,
   LibTooltip,
   LibVirtualList,
 } from "../lib/plain.js";
+import Badge from "./Badge.jsx";
 import ClientUser from "./ClientUser.jsx";
 import Fallback from "./Fallback.jsx";
 import Gains from "./Gains.jsx";
@@ -31,6 +33,7 @@ import Headless from "./headless.jsx";
 import Keyed from "./keyed.jsx";
 import KeyedBare from "./keyedBare.jsx";
 import Nested from "./nested.jsx";
+import { libGiven } from "./libGiven.jsx";
 import { nestedKeyedSlot } from "./nestedKeyedSlot.jsx";
 import { nestedLibRebuilt } from "./nestedLibRebuilt.jsx";
 import { nestedSlot } from "./nestedSlot.jsx";
@@ -64,6 +67,9 @@ const BadgeSwap = ({ swapped }) => (swapped ? userBadge() : adminBadge());
 const TunedSwap = ({ swapped }) => (swapped ? userTuned() : adminTuned());
 const ConstantSwap = ({ swapped }) => (swapped ? userConstant : adminConstant);
 const FallbackUser = ({ swapped }) => <Fallback given={swapped ? null : given()} />;
+const LibFallbackUser = ({ swapped }) => (
+  <LibFallback given={swapped ? null : libGiven()} component={Badge} label="library" />
+);
 
 // No library provider around it: that alone would make many answers uncertain.
 export default function Shapes() {
@@ -97,6 +103,7 @@ export default function Shapes() {
       <div id="tuned"><TunedSwap swapped={swapped} /></div>
       <div id="swap-constant"><ConstantSwap swapped={swapped} /></div>
       <div id="fallback"><FallbackUser swapped={swapped} /></div>
+      <div id="lib-fallback"><LibFallbackUser swapped={swapped} /></div>
       <div id="cond"><Cond /></div>
       <div id="home"><LibRoute component={Home} /></div>
       <div id="memo-page"><LibRoute component={MemoPage} /></div>

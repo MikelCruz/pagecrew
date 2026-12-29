@@ -109,6 +109,8 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "memo from two owners before the swap", file: at("shapes/given.jsx"), state: "shapes", expected: [["#fallback > span"]] },
   { name: "memo from two owners after the swap, old file", file: at("shapes/given.jsx"), state: "swapped", expected: [] },
   { name: "memo from two owners after the swap, new file", file: at("shapes/Fallback.jsx"), state: "swapped", expected: [["#fallback > span"]] },
+  { name: "memo before a library makes its own", file: at("shapes/libGiven.jsx"), state: "shapes", expected: [["#lib-fallback > span"]] },
+  { name: "memo after a library makes its own", file: at("shapes/libGiven.jsx"), state: "swapped", expected: [] },
 
   // More frames that must survive.
   { name: "list keyed before a spread", file: at("shapes/pickerKeyFirst.jsx"), state: "shapes", expected: [["#picker-key-first > ul"]] },
