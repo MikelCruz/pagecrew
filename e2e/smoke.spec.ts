@@ -1,19 +1,15 @@
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
+import { requireCombo } from "./combo";
 
 const combo = process.env.COMBO ?? "v8r19";
-const serve = join(import.meta.dirname, "..", ".matrix", combo, "serve.mjs");
 
 let server: { url: string; close(): Promise<void> };
 let viteVersion: string;
 
 test.beforeAll(async () => {
-  if (!existsSync(serve)) {
-    throw new Error(`Missing .matrix/${combo}. Run: npm run build && node e2e/matrix.mjs ${combo}`);
-  }
-  const app = await import(pathToFileURL(serve).href);
+  const app = await import(pathToFileURL(join(requireCombo(combo), "serve.mjs")).href);
   viteVersion = app.version;
   server = await app.start();
 });
