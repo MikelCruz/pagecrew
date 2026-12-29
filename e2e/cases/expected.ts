@@ -151,8 +151,9 @@ export const cases: Case[] = [
     name: "hot: class with defaultProps",
     file: "cases/Badge.jsx",
     state: "cases",
-    expected: [["#badges > .badge-quiet"], ["#badges > .badge-loud"]],
-    hot: { from: 'tone: "calm"', to: 'tone: "quiet"', shows: { selector: "#badges > span:first-child", text: "quiet" } },
+    expected: [["#badges > .badge-calm"], ["#badges > .badge-loud"]],
+    // Not the default itself: React 18 applies it in the parent, which this edit does not render again.
+    hot: { from: "{this.props.tone}</span>", to: "{this.props.tone} (edited)</span>", shows: { selector: "#badges > span:first-child", text: "(edited)" } },
   },
   {
     name: "hot: cloneElement",
