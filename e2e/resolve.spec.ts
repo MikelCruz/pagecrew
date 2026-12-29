@@ -224,3 +224,31 @@ test(`the app renders the same HTML with and without the plugin (${combo})`, asy
   expect(without.html).toContain("Visit the studio");
   expect(withPlugin.html).toBe(without.html);
 });
+
+test(`lists the files on the page and survives an unreadable tree (${combo})`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const warnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("[pagecrew]")) warnings.push(message.text());
+  });
+
+  const server = await start();
+  try {
+    await warmUp(page, server);
+    await openState(page, server, "studio");
+    const { files, broken } = await page.evaluate(async (clientUrl) => {
+      const { listRenderedFiles, resolveFile } = await import(clientUrl);
+      const files: string[] = listRenderedFiles();
+      Object.assign(document.body, { __reactContainer$unknown: { stateNode: {} } });
+      return { files, broken: [resolveFile("src/App.jsx"), resolveFile("src/App.jsx"), listRenderedFiles()] };
+    }, CLIENT_URL);
+
+    expect(files).toContain("src/components/Step.jsx");
+    expect(files).not.toContain("src/components/Modal.jsx");
+    expect(files).not.toContain("src/data/products.js");
+    expect(broken).toEqual([[], [], []]);
+    expect(warnings).toHaveLength(1);
+  } finally {
+    await server.close();
+  }
+});
