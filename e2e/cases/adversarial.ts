@@ -52,9 +52,11 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "file that uses a library tooltip", file: at("HelperUser.jsx"), state: "full", expected: [["#helper > div"]] },
   { name: "file that uses a trigger", file: at("TriggerUser.jsx"), state: "full", expected: [["#trigger > button"]] },
   { name: "render helper", file: at("plainHelper.jsx"), state: "full", expected: [["#plain-helper > p"]] },
-  { name: "element constant in two places", file: at("plainConstant.jsx"), state: "full", expected: [["#stars > b:nth-child(1)"], ["#stars > b:nth-child(2)"]] },
+
+  { name: "element constant with no library above", file: at("bareConstant.jsx"), state: "full", expected: [["#bare > b"]] },
 
   // Right answers that may be out of reach.
+  { name: "element constant in two places, inside a library provider", file: at("plainConstant.jsx"), state: "full", expected: [["#stars > b:nth-child(1)"], ["#stars > b:nth-child(2)"]] },
   { name: "element constant inside a library wrapper", file: at("framedConstant.jsx"), state: "full", expected: [["#framed-constant p"]] },
   { name: "own element next to a library one", file: at("HolderUser.jsx"), state: "full", expected: [["#holder > p"]] },
 ];

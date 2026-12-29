@@ -24,10 +24,24 @@ import { renderRow as renderRuntimeRow } from "./runtimeRows.jsx";
 import { starred } from "./starred.jsx";
 import { Inner, wrap } from "./wrapper.jsx";
 
+// One component per shape, so what one of them loses cannot hide another.
+const PanelUser = () => <LibTooltip>{renderPanel()}</LibTooltip>;
+const ConstantUser = () => <LibTooltip>{notice}</LibTooltip>;
+
+function WrapperUser() {
+  const ref = useRef(null);
+  return cloneElement(wrap(<Inner />), { ref });
+}
+
+const RebuiltWrapperUser = () => <LibRebuild>{rebuiltWrap(<RebuiltInner />)}</LibRebuild>;
+const ReplacedWrapperUser = () => <LibReplace content={<ReplacedInner />}>{replaced}</LibReplace>;
+const RefilledWrapperUser = () => <LibRefill content={<RefilledInner />}>{refilled}</LibRefill>;
+const StarredUser = () => <LibTooltip>{starred}</LibTooltip>;
+const RebuiltUser = () => <LibRebuild>{renderRebuilt()}</LibRebuild>;
+
 // Every case sits in its own container, so selectors never depend on another case.
 export default function Page() {
   const [items, setItems] = useState(["one", "two"]);
-  const ref = useRef(null);
 
   return (
     <LibProvider>
@@ -35,20 +49,20 @@ export default function Page() {
         <button id="empty" type="button" onClick={() => setItems([])}>Empty the lists</button>
         <div id="helper"><HelperUser /></div>
         <div id="own-clone"><OwnClone /></div>
-        <div id="panel"><LibTooltip>{renderPanel()}</LibTooltip></div>
-        <div id="constant"><LibTooltip>{notice}</LibTooltip></div>
+        <div id="panel"><PanelUser /></div>
+        <div id="constant"><ConstantUser /></div>
         <div id="trigger"><TriggerUser /></div>
         <div id="pair"><PairUser /></div>
         <div id="shared"><SharedUser /></div>
         <div id="plain-helper"><PlainHelperUser /></div>
         <div id="stars"><StarUser /><StarUser /></div>
         <div id="framed-constant"><LibFrame>{framed}</LibFrame></div>
-        <div id="wrapper">{cloneElement(wrap(<Inner />), { ref })}</div>
-        <div id="rebuilt-wrapper"><LibRebuild>{rebuiltWrap(<RebuiltInner />)}</LibRebuild></div>
-        <div id="replaced-wrapper"><LibReplace content={<ReplacedInner />}>{replaced}</LibReplace></div>
-        <div id="refilled-wrapper"><LibRefill content={<RefilledInner />}>{refilled}</LibRefill></div>
-        <div id="starred"><LibTooltip>{starred}</LibTooltip></div>
-        <div id="rebuilt"><LibRebuild>{renderRebuilt()}</LibRebuild></div>
+        <div id="wrapper"><WrapperUser /></div>
+        <div id="rebuilt-wrapper"><RebuiltWrapperUser /></div>
+        <div id="replaced-wrapper"><ReplacedWrapperUser /></div>
+        <div id="refilled-wrapper"><RefilledWrapperUser /></div>
+        <div id="starred"><StarredUser /></div>
+        <div id="rebuilt"><RebuiltUser /></div>
         <div id="rows"><RowsUser items={items} /></div>
         <div id="runtime-rows"><RuntimeList items={items} renderRow={renderRuntimeRow} /></div>
         <div id="cards"><LibList items={["a", "b"]} renderRow={(text) => <RowCard key={text} text={text} />} /></div>

@@ -45,6 +45,7 @@ test(`hard shapes never get a wrong frame (${combo})`, async ({ page }) => {
   };
 
   await expect(page.locator("#rows p")).toHaveCount(2);
+  await expect(page.locator("#bare > b")).toBeVisible();
   await judge("full");
   await page.locator("#empty").click();
   await expect(page.locator("#rows p, #runtime-rows p")).toHaveCount(0);
