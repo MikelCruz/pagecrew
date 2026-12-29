@@ -3,6 +3,7 @@ import Chip from "./Chip.jsx";
 import HelperUser from "./HelperUser.jsx";
 import HolderUser from "./HolderUser.jsx";
 import Inside from "./Inside.jsx";
+import Outer from "./Outer.jsx";
 import OwnClone from "./OwnClone.jsx";
 import PairUser from "./PairUser.jsx";
 import PlainHelperUser from "./PlainHelperUser.jsx";
@@ -37,6 +38,7 @@ const RebuiltWrapperUser = () => <LibRebuild>{rebuiltWrap(<RebuiltInner />)}</Li
 const ReplacedWrapperUser = () => <LibReplace content={<ReplacedInner />}>{replaced}</LibReplace>;
 const RefilledWrapperUser = () => <LibRefill content={<RefilledInner />}>{refilled}</LibRefill>;
 const StarredUser = () => <LibTooltip>{starred}</LibTooltip>;
+const ForwardUser = () => <LibRebuild><Outer><b>One</b><i>Two</i></Outer></LibRebuild>;
 const RebuiltUser = () => <LibRebuild>{renderRebuilt()}</LibRebuild>;
 
 // Every case sits in its own container, so selectors never depend on another case.
@@ -69,6 +71,7 @@ export default function Page() {
         <div id="inside"><LibFrame><Inside title="Plain" /></LibFrame></div>
         <div id="inside-runtime"><RuntimeFrame><Inside title="Runtime" /></RuntimeFrame></div>
         <div id="chip"><LibTooltip><Chip /></LibTooltip></div>
+        <div id="forward"><ForwardUser /></div>
         <div id="holder"><HolderUser /></div>
       </div>
     </LibProvider>

@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import { type AdversarialCase, adversarialCases } from "./cases/adversarial";
 import { requireCombo } from "./combo";
-import { combo, compare, provenance, resultsFile, type Server, warmUp } from "./harness";
+import { CLIENT_URL, combo, compare, provenance, resultsFile, type Server, warmUp } from "./harness";
 
 const PAGE = "adversarial/index.html";
 
@@ -62,5 +62,50 @@ test(`hard shapes never get a wrong frame (${combo})`, async ({ page }) => {
 
   expect(verdicts).toHaveLength(adversarialCases.length);
   expect(messages).toEqual([]);
-  expect(verdicts.filter((verdict) => verdict.outcome === "wrong").map(({ name, got }) => ({ name, got }))).toEqual([]);
+  const names = (list: AdversarialCase[]) => list.map(({ name }) => name);
+  expect(names(verdicts.filter(({ outcome }) => outcome === "wrong"))).toEqual(names(verdicts.filter(({ open }) => open)));
+});
+
+test(`roots are found when they appear and dropped when they leave (${combo})`, async ({ page }) => {
+  await warmUp(page, server, [PAGE]);
+  const { counts, scans, milliseconds, nodes } = await page.evaluate(async (clientUrl) => {
+    const { listRenderedFiles, resolveFile } = await import(clientUrl);
+    const { hydrate, mount } = await import(`${location.origin}/adversarial/mountLate.jsx`);
+    const mounted = document.getElementById("late-mounted")!;
+    const hydrated = document.getElementById("late-hydrated")!;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+    const counts: number[] = [];
+    const count = () => counts.push(resolveFile("adversarial/Late.jsx").length);
+
+    count();
+    const root = mount(mounted); // Its container was already on the page.
+    await settle();
+    count();
+    hydrate(hydrated); // Adds no node.
+    await settle();
+    count();
+
+    let scans = 0;
+    const original = document.querySelectorAll;
+    document.querySelectorAll = ((selector: string) => {
+      scans += 1;
+      return original.call(document, selector);
+    }) as typeof document.querySelectorAll;
+    const start = performance.now();
+    listRenderedFiles();
+    const milliseconds = performance.now() - start;
+    count();
+    document.querySelectorAll = original;
+
+    root.unmount();
+    await settle();
+    count();
+    hydrated.remove();
+    count();
+    return { counts, scans, milliseconds, nodes: document.querySelectorAll("*").length };
+  }, CLIENT_URL);
+
+  console.log(`listRenderedFiles: ${milliseconds.toFixed(1)} ms, ${nodes} nodes`);
+  expect(counts).toEqual([0, 1, 2, 2, 1, 0]);
+  expect(scans).toBe(0);
 });

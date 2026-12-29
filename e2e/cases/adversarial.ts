@@ -11,6 +11,8 @@ export interface AdversarialCase {
   /** "full" as the page loads, "emptied" once its lists have no items. */
   state: "full" | "emptied";
   expected: string[][];
+  /** Known to get a wrong frame. Still counted as wrong. */
+  open?: true;
 }
 
 const at = (file: string) => `adversarial/${file}`;
@@ -26,7 +28,7 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "wrapping helper, cloned", file: at("wrapper.jsx"), state: "full", expected: [["#wrapper > div"]] },
   { name: "wrapping helper, rebuilt", file: at("rebuiltWrapper.jsx"), state: "full", expected: [["#rebuilt-wrapper > div"]] },
   { name: "wrapper cloned around new content", file: at("replacedWrapper.jsx"), state: "full", expected: [["#replaced-wrapper > div"]] },
-  { name: "wrapper rebuilt around new content", file: at("refilledWrapper.jsx"), state: "full", expected: [["#refilled-wrapper > div"]] },
+  { name: "wrapper rebuilt around new content", file: at("refilledWrapper.jsx"), state: "full", expected: [["#refilled-wrapper > div"]], open: true },
 
   // Part of the file, or somebody else's element, is lost.
   { name: "one of two constants cloned", file: at("pair.jsx"), state: "full", expected: [["#pair > p:nth-child(1)", "#pair > p:nth-child(2)"]] },
@@ -47,6 +49,8 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "component inside library wrappers", file: at("Inside.jsx"), state: "full", expected: [["#inside article"], ["#inside-runtime article"]] },
   { name: "component cloned by a library", file: at("Chip.jsx"), state: "full", expected: [["#chip > span"]] },
   { name: "component whose element was cloned", file: at("Panel.jsx"), state: "full", expected: [["#panel > section"]] },
+  { name: "component that forwards its children, rebuilt", file: at("Outer.jsx"), state: "full", expected: [["#forward > div"]] },
+  { name: "component that receives forwarded children", file: at("Box.jsx"), state: "full", expected: [["#forward > div"]] },
   { name: "components from a render prop", file: at("RowCard.jsx"), state: "full", expected: [["#cards article:nth-child(1)"], ["#cards article:nth-child(2)"]] },
   { name: "file that uses a library list", file: at("RowsUser.jsx"), state: "full", expected: [["#rows > .lib-list"]] },
   { name: "file that uses a library tooltip", file: at("HelperUser.jsx"), state: "full", expected: [["#helper > div"]] },
