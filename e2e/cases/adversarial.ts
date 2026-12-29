@@ -29,9 +29,11 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "wrapping helper, rebuilt", file: at("rebuiltWrapper.jsx"), state: "full", expected: [["#rebuilt-wrapper > div"]] },
   { name: "wrapper cloned around new content", file: at("replacedWrapper.jsx"), state: "full", expected: [["#replaced-wrapper > div"]] },
   { name: "wrapper rebuilt around new content", file: at("refilledWrapper.jsx"), state: "full", expected: [["#refilled-wrapper > div"]], open: true },
+  { name: "wrapper rebuilt around an element of its file", file: at("refilledOwn.jsx"), state: "full", expected: [["#refilled-own > div"]] },
 
   // Part of the file, or somebody else's element, is lost.
   { name: "one of two constants cloned", file: at("pair.jsx"), state: "full", expected: [["#pair > p:nth-child(1)", "#pair > p:nth-child(2)"]] },
+  { name: "one of two constants rebuilt", file: at("rebuiltPair.jsx"), state: "full", expected: [["#rebuilt-pair > p:nth-child(1)", "#rebuilt-pair > p:nth-child(2)"]] },
   { name: "shared owner, lost element", file: at("sharedLost.jsx"), state: "full", expected: [["#shared > b"]] },
   { name: "shared owner, kept element", file: at("sharedKept.jsx"), state: "full", expected: [["#shared > i"]] },
   { name: "shared owner, no element of its own", file: at("SharedUser.jsx"), state: "full", expected: [] },

@@ -7,6 +7,7 @@ import Outer from "./Outer.jsx";
 import OwnClone from "./OwnClone.jsx";
 import PairUser from "./PairUser.jsx";
 import PlainHelperUser from "./PlainHelperUser.jsx";
+import RebuiltPairUser from "./RebuiltPairUser.jsx";
 import RowCard from "./RowCard.jsx";
 import RowsUser from "./RowsUser.jsx";
 import SharedUser from "./SharedUser.jsx";
@@ -19,6 +20,7 @@ import { RuntimeFrame, RuntimeList } from "./lib/runtime.js";
 import { renderPanel } from "./panelHelper.jsx";
 import { renderRebuilt } from "./rebuilt.jsx";
 import { Inner as RebuiltInner, wrap as rebuiltWrap } from "./rebuiltWrapper.jsx";
+import { content, holder } from "./refilledOwn.jsx";
 import { Inner as RefilledInner, wrapped as refilled } from "./refilledWrapper.jsx";
 import { Inner as ReplacedInner, wrapped as replaced } from "./replacedWrapper.jsx";
 import { renderRow as renderRuntimeRow } from "./runtimeRows.jsx";
@@ -37,6 +39,7 @@ function WrapperUser() {
 const RebuiltWrapperUser = () => <LibRebuild>{rebuiltWrap(<RebuiltInner />)}</LibRebuild>;
 const ReplacedWrapperUser = () => <LibReplace content={<ReplacedInner />}>{replaced}</LibReplace>;
 const RefilledWrapperUser = () => <LibRefill content={<RefilledInner />}>{refilled}</LibRefill>;
+const RefilledOwnUser = () => <LibRefill content={content}>{holder}</LibRefill>;
 const StarredUser = () => <LibTooltip>{starred}</LibTooltip>;
 const ForwardUser = () => <LibRebuild><Outer><b>One</b><i>Two</i></Outer></LibRebuild>;
 const RebuiltUser = () => <LibRebuild>{renderRebuilt()}</LibRebuild>;
@@ -63,6 +66,8 @@ export default function Page() {
         <div id="rebuilt-wrapper"><RebuiltWrapperUser /></div>
         <div id="replaced-wrapper"><ReplacedWrapperUser /></div>
         <div id="refilled-wrapper"><RefilledWrapperUser /></div>
+        <div id="refilled-own"><RefilledOwnUser /></div>
+        <div id="rebuilt-pair"><RebuiltPairUser /></div>
         <div id="starred"><StarredUser /></div>
         <div id="rebuilt"><RebuiltUser /></div>
         <div id="rows"><RowsUser items={items} /></div>
