@@ -5,22 +5,63 @@
 // elements produced by the React elements written in it, one group per component instance
 // that contains them. A createElement call counts as written where it is; a fragment is not an
 // element. They say what is right, not what the resolver can know.
+//
+// The two exceptions in expected.ts apply here too: a context provider paints nothing, and
+// neither does passing on what was received in a prop. What a received function returns counts
+// as received.
 
 export interface AdversarialCase {
   name: string;
   file: string;
   /**
-   * On the first page, "full" as it loads and "emptied" once its lists have no items. On the
+   * On the decisions page, "given" as it loads and "updated" once every component in it has
+   * received new content. On the first page, "full" as it loads and "emptied" once its lists have no items. On the
    * shapes page, "shapes" as it loads, "swapped" once some elements give way to equal ones
    * from other files, and "burst" after creating over 10,000 elements at once.
    */
-  state: "full" | "emptied" | "shapes" | "swapped" | "burst";
+  state: "full" | "emptied" | "shapes" | "swapped" | "burst" | "given" | "updated";
   expected: string[][];
   /** Known to get a wrong frame. Still counted as wrong. */
   open?: true;
 }
 
 const at = (file: string) => `adversarial/${file}`;
+
+/** Each of these is checked twice: as the page loads and after an update. */
+const decisions: Pick<AdversarialCase, "name" | "file" | "expected">[] = [
+  { name: "context around children", file: "ContextOnly.jsx", expected: [] },
+  { name: "context as its own provider", file: "ShortContext.jsx", expected: [] },
+  { name: "two contexts around children", file: "TwoContexts.jsx", expected: [] },
+  { name: "providers of other files around children", file: "Providers.jsx", expected: [] },
+  { name: "context around a nav and children, twice", file: "ContextAndNav.jsx", expected: [["#context-nav > nav"], ["#context-nav-again > nav"]] },
+  { name: "context around a div with children", file: "ContextAndDiv.jsx", expected: [["#context-div > div"]] },
+  { name: "context around its own elements", file: "OwnContent.jsx", expected: [["#own-content > h3", "#own-content > p"]] },
+  { name: "entry file with a provider", file: "main.jsx", expected: [["#decisions"]] },
+  { name: "component that paints next to children", file: "NavUser.jsx", expected: [["#nav-user > nav"]] },
+  { name: "component that paints around children", file: "BoxUser.jsx", expected: [["#box-user > article"]] },
+  { name: "suspense around children", file: "SuspenseUser.jsx", expected: [] },
+  { name: "error boundary", file: "Boundary.jsx", expected: [] },
+  { name: "error boundary around children", file: "BoundaryUser.jsx", expected: [] },
+  { name: "context that clones its children", file: "ContextCloning.jsx", expected: [] },
+  { name: "library that clones received children", file: "SlotAround.jsx", expected: [] },
+  { name: "library that rebuilds received children", file: "RebuildAround.jsx", expected: [] },
+  { name: "content received in another prop", file: "OtherProp.jsx", expected: [["#other-prop > nav"]] },
+  { name: "content received inside an object", file: "InsideObject.jsx", expected: [] },
+  { name: "content received in a fragment", file: "InsideFragment.jsx", expected: [["#fragment > nav"]] },
+  { name: "received memo", file: "AroundMemo.jsx", expected: [["#memo > nav"]] },
+  { name: "received lazy", file: "AroundLazy.jsx", expected: [["#lazy > nav"]] },
+  { name: "library provider around children", file: "LibraryProvider.jsx", expected: [] },
+  { name: "library box around children", file: "LibraryBox.jsx", expected: [["#library-box > .lib-frame"]] },
+  { name: "received function, called", file: "CallsRender.jsx", expected: [] },
+  { name: "received function, passed on", file: "PassesRender.jsx", expected: [] },
+  { name: "component that keeps the first children", file: "KeepsFirst.jsx", expected: [] },
+  { name: "component that ignores new children", file: "IgnoresUpdates.jsx", expected: [] },
+  { name: "element with children made in an effect", file: "MadeInEffect.jsx", expected: [] },
+  { name: "layout and a component inside what it received", file: "Layout.jsx", expected: [["#layout > nav"], ["#layout footer"]] },
+  { name: "createElement destructured by assignment, in a function", file: "hiddenInside.jsx", expected: [["#hidden-inside > ul"]] },
+  { name: "createElement in the rest of a destructuring", file: "hiddenRest.jsx", expected: [["#hidden-rest > ul"]] },
+  { name: "only a hook destructured", file: "otherHook.jsx", expected: [["#other-hook > p"]] },
+];
 
 export const adversarialCases: AdversarialCase[] = [
   // The outer element is copied with a ref, which changes its owner.
@@ -127,4 +168,8 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "object shared with library elements above", file: at("shapes/ClientUser.jsx"), state: "shapes", expected: [["#client > p"]] },
   { name: "ordinary file after a burst", file: at("shapes/plainFile.jsx"), state: "burst", expected: [["#late > p"]] },
   { name: "trigger in a library tooltip after a burst", file: at("shapes/wrappedTrigger.jsx"), state: "burst", expected: [["#late > button"]] },
+
+  ...(["given", "updated"] as const).flatMap((state) =>
+    decisions.map(({ name, file, expected }) => ({ name: `${name} (${state})`, file: at(`decisions/${file}`), state, expected })),
+  ),
 ];

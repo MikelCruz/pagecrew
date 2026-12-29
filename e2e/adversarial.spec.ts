@@ -7,6 +7,7 @@ import { CLIENT_URL, combo, compare, hasMarker, provenance, resultsFile, type Se
 
 const PAGE = "adversarial/index.html";
 const SHAPES = "adversarial/shapes/index.html";
+const DECISIONS = "adversarial/decisions/index.html";
 
 let root: string;
 let server: Server;
@@ -69,6 +70,14 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
     return performance.now() - start;
   }, CLIENT_URL);
   console.log(`resolveFile with over 10,000 elements: ${milliseconds.toFixed(1)} ms`);
+
+  await warmUp(page, server, [DECISIONS]);
+  await expect(page.locator("#lazy > b")).toBeVisible();
+  await expect(page.locator("#effect > p")).toBeVisible();
+  await judge("given");
+  await page.locator("#update").click();
+  await expect(page.locator("#decisions")).toHaveAttribute("data-updates", "1");
+  await judge("updated");
 
   const count = (outcome: string) => verdicts.filter((verdict) => verdict.outcome === outcome).length;
   const summary = {
@@ -146,4 +155,22 @@ test(`a file can gain and lose a keyed spread in a hot update (${combo})`, async
   await expect(page.locator("#gains > p")).toHaveText("Key first");
   expect(await hasMarker(page)).toBe(true);
   expect(await right()).toBe(1);
+});
+
+test(`a file loses its frame only while it destructures createElement (${combo})`, async ({ page }) => {
+  await warmUp(page, server, [DECISIONS]);
+  await expect(page.locator("#hot-hidden > ul")).toContainText("Plain");
+  const file = "adversarial/decisions/hotHidden.jsx";
+  const got = async () => (await compare(page, file, [["#hot-hidden > ul"]])).got;
+
+  expect(await got()).toHaveLength(1);
+  const edit = {
+    from: 'const h = React.createElement;\nconst text = "Plain";',
+    to: 'const { createElement: h } = React;\nconst text = "Hidden";',
+    shows: { selector: "#hot-hidden > ul", text: "Hidden" },
+  };
+  expect(await withHotEdit(page, root, file, edit, got)).toEqual([]);
+  await expect(page.locator("#hot-hidden > ul")).toContainText("Plain");
+  expect(await hasMarker(page)).toBe(true);
+  expect(await got()).toHaveLength(1);
 });
