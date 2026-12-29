@@ -7,8 +7,13 @@ export interface OriginStore {
   root: string;
   /** Props object of each element, to the absolute path of the file that wrote it. */
   props: WeakMap<object, string>;
-  /** Absolute path of a file, to the components that create its elements when they render. */
-  defs: Map<string, Set<unknown>>;
+  /**
+   * Objects that stay with an element when it is cloned or built again, to the files that
+   * wrote them. They can only cast doubt: they are not exclusive enough to prove an origin.
+   */
+  marks: WeakMap<object, Set<string>>;
+  /** Grows with every element created, so the client knows when to look for new roots. */
+  created: number;
 }
 
 /**
@@ -21,22 +26,32 @@ export function originModule(root: string): string {
 const store = (globalThis[Symbol.for("pagecrew.origin")] ??= {
   root: ${JSON.stringify(root)},
   props: new WeakMap(),
-  defs: new Map(),
+  marks: new WeakMap(),
+  created: 0,
 });
+
+function mark(object, file) {
+  if (typeof object !== "object" || object === null) return;
+  const files = store.marks.get(object);
+  if (files) files.add(file);
+  else store.marks.set(object, new Set([file]));
+}
 
 function note(element, fileName) {
   const file = fileName.replaceAll("\\\\", "/");
   store.props.set(element.props, file);
-  const component = element._owner?.type;
-  if (!component) return;
-  const components = store.defs.get(file);
-  if (components) components.add(component);
-  else store.defs.set(file, new Set([component]));
+  // A component that forwards its children did not write them.
+  const { children } = element.props;
+  if (children !== element._owner?.pendingProps?.children) mark(children, file);
+  // Kept by cloneElement: React 18 has the first one, React 19 the second.
+  mark(element._source, file);
+  mark(element._debugStack, file);
 }
 
 export { Fragment };
 export function jsxDEV(type, props, key, isStatic, source, self) {
   const element = createElement(type, props, key, isStatic, source, self);
+  store.created += 1;
   try {
     if (source?.fileName) note(element, source.fileName);
   } catch {

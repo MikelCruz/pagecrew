@@ -14,6 +14,8 @@ interface Fiber {
   sibling: Fiber | null;
   alternate: Fiber | null;
   _debugOwner?: Fiber | null;
+  _debugSource?: object | null; // React 18
+  _debugStack?: object | null; // React 19
 }
 
 // React's work tags.
@@ -32,8 +34,7 @@ interface Visit {
   lost: boolean;
   /** Closest component above, or the root: tells the appearances of a file apart. */
   instance: Fiber;
-  /** Lost elements above this one. */
-  lostAbove: readonly Fiber[];
+  above: Visit | null;
 }
 
 let warned = false;
@@ -49,35 +50,64 @@ function readTree<T>(read: (store: OriginStore) => T, fallback: T): T {
   }
 }
 
-/** Current root fibers of the page. Scanned every time because a root can mount at any moment. */
-function findRoots(): Fiber[] {
-  const roots: Fiber[] = [];
+interface Container {
+  node: Node;
+  key: string;
+}
+
+let containers: Container[] = [];
+let observer: MutationObserver | undefined;
+let changed = true;
+let createdAtScan = -1;
+
+/**
+ * Nodes React renders into. The list is kept while no node comes or goes and no element is
+ * created, since painting, hydrating or leaving the page takes one of the two.
+ */
+function findContainers(store: OriginStore): Container[] {
+  if (!observer) {
+    observer = new MutationObserver(() => {
+      changed = true;
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  }
+  if (observer.takeRecords().length > 0) changed = true;
+  if (!changed && createdAtScan === store.created) return containers;
+
+  containers = [];
   for (const node of [document, ...document.querySelectorAll("*")]) {
     for (const key of Object.keys(node)) {
-      if (!key.startsWith("__reactContainer$")) continue;
-      const container = (node as unknown as Record<string, Fiber | null>)[key];
-      if (!container) continue; // Unmounted.
-      const current = (container.stateNode as { current?: Fiber } | null)?.current;
-      if (typeof current?.tag !== "number") throw new Error("Unknown React internals");
-      roots.push(current);
+      if (key.startsWith("__reactContainer$")) containers.push({ node, key });
     }
   }
-  return roots;
+  changed = false;
+  createdAtScan = store.created;
+  return containers;
+}
+
+function findRoots(store: OriginStore): Fiber[] {
+  return findContainers(store).flatMap(({ node, key }) => {
+    const container = (node as unknown as Record<string, Fiber | null>)[key];
+    if (!container) return []; // Unmounted.
+    const current = (container.stateNode as { current?: Fiber } | null)?.current;
+    if (typeof current?.tag !== "number") throw new Error("Unknown React internals");
+    return [current];
+  });
 }
 
 /** Visits every shown fiber from the top. Return false to stay out of what is below. */
 function walk(store: OriginStore, visit: (visited: Visit) => boolean): void {
-  const descend = (parent: Fiber, instance: Fiber, lostAbove: readonly Fiber[]): void => {
+  const descend = (parent: Fiber, instance: Fiber, above: Visit | null): void => {
     for (let fiber = parent.child; fiber; fiber = fiber.sibling) {
       if (isHidden(fiber)) continue;
       const props = fiber.memoizedProps;
       const origin = typeof props === "object" && props !== null ? store.props.get(props) : undefined;
       const lost = !origin && ELEMENTS.has(fiber.tag) && parent.tag !== MEMO;
-      if (!visit({ fiber, origin, lost, instance, lostAbove })) continue;
-      descend(fiber, COMPONENTS.has(fiber.tag) ? fiber : instance, lost ? [...lostAbove, fiber] : lostAbove);
+      const visited: Visit = { fiber, origin, lost, instance, above };
+      if (visit(visited)) descend(fiber, COMPONENTS.has(fiber.tag) ? fiber : instance, visited);
     }
   };
-  for (const root of findRoots()) descend(root, root, []);
+  for (const root of findRoots(store)) descend(root, root, null);
 }
 
 function isHidden(fiber: Fiber): boolean {
@@ -92,11 +122,26 @@ function outermostElements(fiber: Fiber): Group {
   return elements;
 }
 
-/** Whether both elements were created in the same render of the same component. */
-function sameCreator(a: Fiber, b: Fiber): boolean {
-  const one = a._debugOwner ?? null;
-  const other = b._debugOwner ?? null;
-  return one === other || (one !== null && one.alternate === other);
+/**
+ * Whether a lost element sits between this one and the component that created it, or the
+ * root if that component is not above. It could be from the same file, and the real outermost.
+ */
+function isUnderLost({ fiber, above }: Visit): boolean {
+  const owner = fiber._debugOwner;
+  let lost = false;
+  for (let visited = above; visited; visited = visited.above) {
+    if (owner && (visited.fiber === owner || visited.fiber.alternate === owner)) return lost;
+    lost ||= visited.lost;
+  }
+  return lost;
+}
+
+/** Whether a lost element still carries something written in the file. */
+function isMarked(store: OriginStore, fiber: Fiber, file: string): boolean {
+  const { children } = (fiber.memoizedProps ?? {}) as { children?: unknown };
+  return [children, fiber._debugSource, fiber._debugStack].some(
+    (object) => typeof object === "object" && object !== null && store.marks.get(object)?.has(file),
+  );
 }
 
 function group(matches: Visit[]): Group[] {
@@ -112,32 +157,20 @@ function group(matches: Visit[]): Group[] {
 }
 
 function resolveAbsolute(store: OriginStore, file: string): Group[] {
-  const creators = store.defs.get(file);
   const matches: Visit[] = [];
   const lost: Visit[] = [];
-  let certain = true;
-
   walk(store, (visited) => {
-    const { fiber, origin, lostAbove } = visited;
-    if (origin === file) {
-      // Something around it was written in the same place, so this is not the outermost.
-      if (lostAbove.some((above) => sameCreator(above, fiber))) certain = false;
-      matches.push(visited);
-      return false;
-    }
-    if (visited.lost && creators?.has(fiber._debugOwner?.type)) lost.push(visited);
-    return true;
+    if (visited.origin === file) matches.push(visited);
+    else if (visited.lost) lost.push(visited);
+    return visited.origin !== file;
   });
 
-  // Part of what the file paints has lost its origin: the frame would fall short.
-  if (matches.length > 0) return certain && lost.length === 0 ? group(matches) : [];
-
-  // Second attempt: elements with no origin, created by components of this file alone.
-  const outermost = lost.filter(({ lostAbove }) => !lost.some(({ fiber }) => lostAbove.includes(fiber)));
-  const shared = outermost.some(({ fiber }) =>
-    [...store.defs].some(([other, components]) => other !== file && components.has(fiber._debugOwner?.type)),
-  );
-  return shared ? [] : group(outermost);
+  // Any lost element that could be from this file makes the whole answer uncertain.
+  const instances = new Set(matches.map(({ instance }) => instance));
+  const uncertain =
+    matches.some(isUnderLost) ||
+    lost.some(({ fiber, instance }) => instances.has(instance) || isMarked(store, fiber, file));
+  return uncertain ? [] : group(matches);
 }
 
 function toAbsolute(root: string, file: string): string {
@@ -161,7 +194,7 @@ export function resolveFile(file: string): Group[] {
 export function listRenderedFiles(): string[] {
   return readTree((store) => {
     const prefix = `${store.root.replace(/\/$/, "")}/`;
-    const files = new Set<string>(store.defs.keys());
+    const files = new Set<string>();
     walk(store, ({ origin }) => {
       if (origin) files.add(origin);
       return true;
