@@ -3,13 +3,18 @@
 //
 // Labels follow the same rule, from the component source: a file paints the outermost DOM
 // elements produced by the React elements written in it, one group per component instance
-// that contains them. They say what is right, not what the resolver can know.
+// that contains them. A createElement call counts as written where it is; a fragment is not an
+// element. They say what is right, not what the resolver can know.
 
 export interface AdversarialCase {
   name: string;
   file: string;
-  /** "full" as the page loads, "emptied" once its lists have no items. */
-  state: "full" | "emptied";
+  /**
+   * On the first page, "full" as it loads and "emptied" once its lists have no items. On the
+   * shapes page, "shapes" as it loads, "swapped" once some elements give way to equal ones
+   * from other files, and "burst" after creating over 10,000 elements at once.
+   */
+  state: "full" | "emptied" | "shapes" | "swapped" | "burst";
   expected: string[][];
   /** Known to get a wrong frame. Still counted as wrong. */
   open?: true;
@@ -65,4 +70,55 @@ export const adversarialCases: AdversarialCase[] = [
   { name: "element constant in two places, inside a library provider", file: at("plainConstant.jsx"), state: "full", expected: [["#stars > b:nth-child(1)"], ["#stars > b:nth-child(2)"]] },
   { name: "element constant inside a library wrapper", file: at("framedConstant.jsx"), state: "full", expected: [["#framed-constant p"]] },
   { name: "own element next to a library one", file: at("HolderUser.jsx"), state: "full", expected: [["#holder > p"]] },
+
+  // The outermost element was created with createElement, by the compiler or by hand.
+  { name: "list keyed after a spread", file: at("shapes/picker.jsx"), state: "shapes", expected: [["#picker > ul"]] },
+  { name: "list rebuilt in its own file", file: at("shapes/ownRebuild.jsx"), state: "shapes", expected: [["#own-rebuild > ul"]] },
+  { name: "element and component keyed after a spread", file: at("shapes/both.jsx"), state: "shapes", expected: [["#both > div"]] },
+  { name: "mapped components keyed after a spread, in a wrapper", file: at("shapes/keyed.jsx"), state: "shapes", expected: [["#keyed > div"]] },
+  { name: "mapped components keyed after a spread", file: at("shapes/keyedBare.jsx"), state: "shapes", expected: [["#keyed-bare > article:nth-child(1)", "#keyed-bare > article:nth-child(2)"]] },
+  { name: "prop getter before the key", file: at("shapes/options.jsx"), state: "shapes", expected: [["#options > button:nth-child(1)", "#options > button:nth-child(2)"]] },
+  { name: "keyed spread, render prop forwarded", file: at("shapes/nested.jsx"), state: "shapes", expected: [["#nested > .shell"]] },
+  { name: "render prop forwarded, in a library slot", file: at("shapes/nestedSlot.jsx"), state: "shapes", expected: [["#nested-slot > .shell"]] },
+  { name: "keyed spread, render prop forwarded, in a library slot", file: at("shapes/nestedKeyedSlot.jsx"), state: "shapes", expected: [["#nested-keyed-slot > .shell"]] },
+  { name: "render prop forwarded, rebuilt by another file", file: at("shapes/nestedRebuilt.jsx"), state: "shapes", expected: [["#nested-rebuilt > .shell"]] },
+  { name: "file that rebuilds an element of another", file: at("shapes/rebuilder.jsx"), state: "shapes", expected: [["#nested-rebuilt > .shell"]] },
+  { name: "render prop forwarded, rebuilt by a library", file: at("shapes/nestedLibRebuilt.jsx"), state: "shapes", expected: [["#nested-lib-rebuilt > .shell"]] },
+  { name: "render function inside an object, rebuilt by a library", file: at("shapes/columns.jsx"), state: "shapes", expected: [["#columns > section"]] },
+  { name: "React.createElement, default import", file: at("shapes/reactDefault.jsx"), state: "shapes", expected: [["#react-default > ul"]] },
+  { name: "React.createElement, namespace import", file: at("shapes/reactNamespace.jsx"), state: "shapes", expected: [["#react-namespace > ul"]] },
+  { name: "createElement under another name", file: at("shapes/aliased.jsx"), state: "shapes", expected: [["#aliased > ul"]] },
+
+  // A memo that skips its render keeps the props of the element it had before.
+  { name: "memo before the swap, shown file", file: at("shapes/adminBadge.jsx"), state: "shapes", expected: [["#badge > span"], ["#cond > span:nth-child(2)"]] },
+  { name: "memo before the swap, other file", file: at("shapes/userBadge.jsx"), state: "shapes", expected: [] },
+  { name: "memo after the swap, old file", file: at("shapes/adminBadge.jsx"), state: "swapped", expected: [["#cond > span:nth-child(2)"]] },
+  { name: "memo after the swap, new file", file: at("shapes/userBadge.jsx"), state: "swapped", expected: [["#badge > span"]] },
+  { name: "memo with a comparison before the swap, shown file", file: at("shapes/adminTuned.jsx"), state: "shapes", expected: [["#tuned > span"]] },
+  { name: "memo with a comparison before the swap, other file", file: at("shapes/userTuned.jsx"), state: "shapes", expected: [] },
+  { name: "memo with a comparison after the swap, old file", file: at("shapes/adminTuned.jsx"), state: "swapped", expected: [] },
+  { name: "memo with a comparison after the swap, new file", file: at("shapes/userTuned.jsx"), state: "swapped", expected: [["#tuned > span"]] },
+  { name: "memo constant before the swap, shown file", file: at("shapes/adminConstant.jsx"), state: "shapes", expected: [["#swap-constant > span"]] },
+  { name: "memo constant before the swap, other file", file: at("shapes/userConstant.jsx"), state: "shapes", expected: [] },
+  { name: "memo constant after the swap, old file", file: at("shapes/adminConstant.jsx"), state: "swapped", expected: [] },
+  { name: "memo constant after the swap, new file", file: at("shapes/userConstant.jsx"), state: "swapped", expected: [["#swap-constant > span"]] },
+  { name: "memo from two owners before the swap", file: at("shapes/given.jsx"), state: "shapes", expected: [["#fallback > span"]] },
+  { name: "memo from two owners after the swap, old file", file: at("shapes/given.jsx"), state: "swapped", expected: [] },
+  { name: "memo from two owners after the swap, new file", file: at("shapes/Fallback.jsx"), state: "swapped", expected: [["#fallback > span"]] },
+
+  // More frames that must survive.
+  { name: "list keyed before a spread", file: at("shapes/pickerKeyFirst.jsx"), state: "shapes", expected: [["#picker-key-first > ul"]] },
+  { name: "same memo as another file, other props", file: at("shapes/cond.jsx"), state: "shapes", expected: [["#cond > span:nth-child(1)"]] },
+  { name: "page created by a library", file: at("shapes/Home.jsx"), state: "shapes", expected: [["#home > section"]] },
+  { name: "helper called by a page created by a library", file: at("shapes/pageTitle.jsx"), state: "shapes", expected: [["#home h2"]] },
+  { name: "memo page created by a library", file: at("shapes/MemoPage.jsx"), state: "shapes", expected: [["#memo-page > section"]] },
+  { name: "forwardRef page created by a library", file: at("shapes/RefPage.jsx"), state: "shapes", expected: [["#ref-page > section"]] },
+  { name: "row created by a virtual list", file: at("shapes/VirtualRow.jsx"), state: "shapes", expected: [["#virtual button:nth-child(1)"], ["#virtual button:nth-child(2)"]] },
+  { name: "component under a HOC", file: at("shapes/Labelled.jsx"), state: "shapes", expected: [["#labelled > section"]] },
+  { name: "HOC", file: at("shapes/hoc.jsx"), state: "shapes", expected: [["#labelled > section"]] },
+  { name: "file that uses a library list with no element", file: at("shapes/headless.jsx"), state: "shapes", expected: [["#headless > em:nth-child(1)", "#headless > em:nth-child(2)"]] },
+  { name: "render prop of a library that adds no element", file: at("shapes/bareRow.jsx"), state: "shapes", expected: [["#bare-rows > em:nth-child(1)", "#bare-rows > em:nth-child(2)"]] },
+  { name: "object shared with library elements above", file: at("shapes/ClientUser.jsx"), state: "shapes", expected: [["#client > p"]] },
+  { name: "ordinary file after a burst", file: at("shapes/plainFile.jsx"), state: "burst", expected: [["#late > p"]] },
+  { name: "trigger in a library tooltip after a burst", file: at("shapes/wrappedTrigger.jsx"), state: "burst", expected: [["#late > button"]] },
 ];

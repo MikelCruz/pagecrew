@@ -6,6 +6,7 @@ import { requireCombo } from "./combo";
 import { CLIENT_URL, combo, compare, provenance, resultsFile, type Server, warmUp } from "./harness";
 
 const PAGE = "adversarial/index.html";
+const SHAPES = "adversarial/shapes/index.html";
 
 let root: string;
 let server: Server;
@@ -50,6 +51,16 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
   await page.locator("#empty").click();
   await expect(page.locator("#rows p, #runtime-rows p")).toHaveCount(0);
   await judge("emptied");
+
+  await warmUp(page, server, [SHAPES]);
+  await expect(page.locator("#gains > p")).toBeVisible();
+  await judge("shapes");
+  await page.locator("#swap").click();
+  await expect(page.locator("#shapes")).toHaveAttribute("data-swapped", "true");
+  await judge("swapped");
+  await page.locator("#burst").click();
+  await expect(page.locator("#late > p")).toBeVisible();
+  await judge("burst");
 
   const count = (outcome: string) => verdicts.filter((verdict) => verdict.outcome === outcome).length;
   const summary = {
