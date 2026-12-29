@@ -20,7 +20,7 @@ test.afterAll(async () => {
   await server?.close();
 });
 
-test(`hard shapes never get a wrong frame (${combo})`, async ({ page }) => {
+test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, async ({ page }) => {
   test.setTimeout(120_000);
   const save = resultsFile(`adversarial-${combo}.json`);
   const messages: string[] = [];
