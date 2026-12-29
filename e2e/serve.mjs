@@ -4,10 +4,12 @@ import { createServer, version } from "vite";
 
 export { version };
 
-export async function start() {
+/** `plugin: false` serves the same app without pagecrew, from a cache of its own. */
+export async function start({ plugin = true } = {}) {
   const server = await createServer({
     root: import.meta.dirname,
-    plugins: [pagecrew()],
+    cacheDir: plugin ? "node_modules/.vite" : "node_modules/.vite-plain",
+    plugins: plugin ? [pagecrew()] : [],
     server: { host: "127.0.0.1" },
     logLevel: "error",
   });
