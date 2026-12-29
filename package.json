@@ -1,0 +1,42 @@
+{
+  "name": "pagecrew",
+  "version": "0.1.0",
+  "description": "See your coding agents as live cursors on your localhost.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Mikel Cruz",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "pagecrew": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "peerDependencies": {
+    "react": "^18 || ^19",
+    "vite": "^5 || ^6 || ^7 || ^8"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "20.19.43",
+    "react": "19.3.1",
+    "tsdown": "0.23.13",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}
