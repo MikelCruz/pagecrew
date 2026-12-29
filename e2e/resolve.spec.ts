@@ -1,10 +1,9 @@
-import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { type Case, cases, type HotEdit, type State } from "./cases/expected";
+import { type Case, cases, type State } from "./cases/expected";
 import { requireCombo } from "./combo";
-import { CLIENT_URL, combo, compare, hasMarker, provenance, resultsFile, setMarker, type Server, warmUp } from "./harness";
+import { CLIENT_URL, combo, compare, provenance, resultsFile, type Server, warmUp, withHotEdit } from "./harness";
 
 interface Verdict {
   outcome: "hit" | "noFrame" | "wrong";
@@ -60,27 +59,6 @@ async function classify(page: Page, { file, expected }: Case): Promise<Verdict> 
   return { outcome: got.length === 0 ? "noFrame" : "wrong", got };
 }
 
-/** Edits the copy in .matrix/, runs `check`, and always puts the file back. */
-async function withHotEdit<T>(page: Page, file: string, edit: HotEdit, check: () => Promise<T>): Promise<T> {
-  const path = join(root, file);
-  const original = readFileSync(path, "utf8");
-  if (original.split(edit.from).length !== 2) throw new Error(`Hot edit of ${file} must match exactly once`);
-
-  const target = page.locator(edit.shows.selector).filter({ hasText: edit.shows.text });
-  await expect(target).toHaveCount(0);
-  await setMarker(page);
-  try {
-    writeFileSync(path, original.replace(edit.from, () => edit.to));
-    await expect(target).toHaveCount(1);
-    expect(await hasMarker(page), `${file} must update without a full reload`).toBe(true);
-    return await check();
-  } finally {
-    writeFileSync(path, original);
-    // The next case must not load the edited version.
-    await expect(target).toHaveCount(0);
-  }
-}
-
 test(`source files resolve to their elements (${combo})`, async ({ browser }) => {
   test.setTimeout(300_000);
   const save = resultsFile(`resolve-${combo}.json`);
@@ -106,7 +84,7 @@ test(`source files resolve to their elements (${combo})`, async ({ browser }) =>
         try {
           await openState(page, server, item.state);
           const check = () => classify(page, item);
-          const verdict = item.hot ? await withHotEdit(page, item.file, item.hot, check) : await check();
+          const verdict = item.hot ? await withHotEdit(page, root, item.file, item.hot, check) : await check();
           const { name, file, state, expected } = item;
           verdicts.push({ name, file, state, expected, ...verdict });
         } finally {
@@ -134,33 +112,58 @@ test(`source files resolve to their elements (${combo})`, async ({ browser }) =>
   expect(summary.hit).toBeGreaterThanOrEqual(57);
 });
 
-test(`the app renders the same HTML with and without the plugin (${combo})`, async ({ browser }) => {
-  test.setTimeout(120_000);
+const PAGES = [
+  { name: "example app", path: "", root: "root", ready: "#visit", module: "src/App.jsx" },
+  // Keyed spreads, createElement and React warnings.
+  { name: "shapes", path: "adversarial/shapes/index.html", root: "app", ready: "#gains > p", module: "adversarial/shapes/picker.jsx" },
+];
 
-  const render = async (plugin: boolean) => {
-    const server = await start({ plugin });
-    const page = await browser.newPage();
-    try {
-      await warmUp(page, server, [""]);
-      await openState(page, server, "studio");
-      return await page.evaluate(() => ({
-        html: document.getElementById("root")?.innerHTML,
-        active: Symbol.for("pagecrew.origin") in globalThis,
-      }));
-    } finally {
-      await page.close();
-      await server.close();
-    }
-  };
+for (const { name, path, root: rootId, ready, module } of PAGES) {
+  test(`HTML, console and source maps are the same with and without the plugin: ${name} (${combo})`, async ({ browser }) => {
+    test.setTimeout(120_000);
 
-  const withPlugin = await render(true);
-  const without = await render(false);
+    const render = async (plugin: boolean) => {
+      const server = await start({ plugin });
+      const page = await browser.newPage();
+      try {
+        await warmUp(page, server, [path]);
+        const messages: string[] = [];
+        page.on("pageerror", (error) => messages.push(error.message));
+        // Without stack frames, which name the wrapper, or the hash of each dependency cache.
+        page.on("console", (message) =>
+          messages.push(`${message.type()}: ${message.text().replace(/\n\s+at .*/g, "").replace(/\?v=\w+/g, "")}`),
+        );
+        await page.goto(server.url + path);
+        await expect(page.locator(ready)).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        const served = await (await page.request.get(server.url + module)).text();
+        const map = JSON.parse(Buffer.from(served.split("sourceMappingURL=")[1].split("base64,")[1], "base64").toString());
+        return {
+          html: await page.evaluate((id) => document.getElementById(id)?.innerHTML, rootId),
+          active: await page.evaluate(() => Symbol.for("pagecrew.origin") in globalThis),
+          messages,
+          redirected: served.includes("_pagecrewIn"),
+          mappings: map.mappings as string,
+        };
+      } finally {
+        await page.close();
+        await server.close();
+      }
+    };
 
-  expect(withPlugin.active).toBe(true);
-  expect(without.active).toBe(false);
-  expect(without.html).toContain("Visit the studio");
-  expect(withPlugin.html).toBe(without.html);
-});
+    const withPlugin = await render(true);
+    const without = await render(false);
+
+    expect([withPlugin.active, without.active]).toEqual([true, false]);
+    expect([withPlugin.redirected, without.redirected]).toEqual([name === "shapes", false]);
+    expect(without.html?.length).toBeGreaterThan(500);
+    expect(withPlugin.html).toBe(without.html);
+    expect(withPlugin.messages).toEqual(without.messages);
+    if (name === "shapes") expect(without.messages.join("\n")).toContain('unique "key" prop');
+    expect(withPlugin.mappings.length).toBeGreaterThan(20);
+    expect(withPlugin.mappings).toBe(without.mappings);
+  });
+}
 
 test(`lists the files on the page and survives an unreadable tree (${combo})`, async ({ page }) => {
   test.setTimeout(120_000);

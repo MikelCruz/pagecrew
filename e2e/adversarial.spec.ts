@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
 import { type AdversarialCase, adversarialCases } from "./cases/adversarial";
 import { requireCombo } from "./combo";
-import { CLIENT_URL, combo, compare, provenance, resultsFile, type Server, warmUp } from "./harness";
+import { CLIENT_URL, combo, compare, hasMarker, provenance, resultsFile, type Server, warmUp, withHotEdit } from "./harness";
 
 const PAGE = "adversarial/index.html";
 const SHAPES = "adversarial/shapes/index.html";
@@ -61,6 +61,14 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
   await page.locator("#burst").click();
   await expect(page.locator("#late > p")).toBeVisible();
   await judge("burst");
+  const milliseconds = await page.evaluate(async (clientUrl) => {
+    const { resolveFile } = await import(clientUrl);
+    resolveFile("adversarial/shapes/plainFile.jsx");
+    const start = performance.now();
+    resolveFile("adversarial/shapes/plainFile.jsx");
+    return performance.now() - start;
+  }, CLIENT_URL);
+  console.log(`resolveFile with over 10,000 elements: ${milliseconds.toFixed(1)} ms`);
 
   const count = (outcome: string) => verdicts.filter((verdict) => verdict.outcome === outcome).length;
   const summary = {
@@ -119,4 +127,23 @@ test(`roots are found when they appear and dropped when they leave (${combo})`, 
   console.log(`listRenderedFiles: ${milliseconds.toFixed(1)} ms, ${nodes} nodes`);
   expect(counts).toEqual([0, 1, 2, 2, 1, 0]);
   expect(scans).toBe(0);
+});
+
+test(`a file can gain and lose a keyed spread in a hot update (${combo})`, async ({ page }) => {
+  await warmUp(page, server, [SHAPES]);
+  await expect(page.locator("#gains > p")).toBeVisible();
+  const file = "adversarial/shapes/Gains.jsx";
+  const right = async () => (await compare(page, file, [["#gains > p"]])).right;
+
+  expect(await right()).toBe(1);
+  const edit = {
+    from: '<p key="gains" {...rest}>Key first',
+    to: '<p {...rest} key="gains">Key last',
+    shows: { selector: "#gains > p", text: "Key last" },
+  };
+  expect(await withHotEdit(page, root, file, edit, right)).toBe(1);
+  // It has gone back to the first version, still without a full reload.
+  await expect(page.locator("#gains > p")).toHaveText("Key first");
+  expect(await hasMarker(page)).toBe(true);
+  expect(await right()).toBe(1);
 });

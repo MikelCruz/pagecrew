@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import type { HotEdit } from "./cases/expected";
 import { COMBOS } from "./combo";
 
 export interface Server {
@@ -105,4 +106,25 @@ export function resultsFile(name: string): (data: object) => void {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
   };
+}
+
+/** Edits the copy in .matrix/, runs `check`, and always puts the file back. */
+export async function withHotEdit<T>(page: Page, root: string, file: string, edit: HotEdit, check: () => Promise<T>): Promise<T> {
+  const path = join(root, file);
+  const original = readFileSync(path, "utf8");
+  if (original.split(edit.from).length !== 2) throw new Error(`Hot edit of ${file} must match exactly once`);
+
+  const target = page.locator(edit.shows.selector).filter({ hasText: edit.shows.text });
+  await expect(target).toHaveCount(0);
+  await setMarker(page);
+  try {
+    writeFileSync(path, original.replace(edit.from, () => edit.to));
+    await expect(target).toHaveCount(1);
+    expect(await hasMarker(page), `${file} must update without a full reload`).toBe(true);
+    return await check();
+  } finally {
+    writeFileSync(path, original);
+    // The next case must not load the edited version.
+    await expect(target).toHaveCount(0);
+  }
 }

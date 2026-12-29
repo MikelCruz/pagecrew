@@ -26,6 +26,7 @@ import Both from "./both.jsx";
 import { table } from "./columns.jsx";
 import Cond from "./cond.jsx";
 import { given } from "./given.jsx";
+import { repeated } from "./functionChildren.jsx";
 import Headless from "./headless.jsx";
 import Keyed from "./keyed.jsx";
 import KeyedBare from "./keyedBare.jsx";
@@ -38,7 +39,9 @@ import { OwnRebuild } from "./ownRebuild.jsx";
 import Picker from "./picker.jsx";
 import PickerKeyFirst from "./pickerKeyFirst.jsx";
 import PlainFile from "./plainFile.jsx";
+import ReactAlias from "./reactAlias.jsx";
 import ReactDefault from "./reactDefault.jsx";
+import ReactDestructured from "./reactDestructured.jsx";
 import ReactNamespace from "./reactNamespace.jsx";
 import Rebuilder from "./rebuilder.jsx";
 import { userBadge } from "./userBadge.jsx";
@@ -56,6 +59,7 @@ const SlotUser = () => <LibTooltip>{nestedSlot(field)}</LibTooltip>;
 const KeyedSlotUser = () => <LibTooltip>{nestedKeyedSlot(field)}</LibTooltip>;
 const LibRebuildUser = () => <LibRebuild>{nestedLibRebuilt(field)}</LibRebuild>;
 const ColumnsUser = () => <LibRebuild>{table}</LibRebuild>;
+const RepeatUser = () => <LibRebuild>{repeated}</LibRebuild>;
 const BadgeSwap = ({ swapped }) => (swapped ? userBadge() : adminBadge());
 const TunedSwap = ({ swapped }) => (swapped ? userTuned() : adminTuned());
 const ConstantSwap = ({ swapped }) => (swapped ? userConstant : adminConstant);
@@ -85,6 +89,9 @@ export default function Shapes() {
       <div id="columns"><ColumnsUser /></div>
       <div id="react-default"><ReactDefault field={field} /></div>
       <div id="react-namespace"><ReactNamespace field={field} /></div>
+      <div id="react-alias"><ReactAlias field={field} /></div>
+      <div id="react-destructured"><ReactDestructured field={field} /></div>
+      <div id="function-children"><RepeatUser /></div>
       <div id="aliased"><Aliased field={field} /></div>
       <div id="badge"><BadgeSwap swapped={swapped} /></div>
       <div id="tuned"><TunedSwap swapped={swapped} /></div>
