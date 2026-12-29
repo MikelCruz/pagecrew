@@ -22,4 +22,13 @@ export default defineConfig([
     fixedExtension: false,
     dts: false,
   },
+  {
+    // Served to the browser through Vite, which resolves React for it.
+    entry: { runtime: "src/runtime/index.ts" },
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    fixedExtension: false,
+    dts: false,
+  },
 ]);

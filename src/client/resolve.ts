@@ -1,4 +1,5 @@
-import type { OriginStore } from "../plugin/origin";
+import { memoSuspects } from "../shared/memos";
+import { type OriginStore, sameOwner, STORE_KEY } from "../shared/origin";
 
 /** The elements of one appearance of a file on the page. */
 export type Group = Element[];
@@ -13,6 +14,7 @@ interface Fiber {
   child: Fiber | null;
   sibling: Fiber | null;
   alternate: Fiber | null;
+  pendingProps?: unknown;
   _debugOwner?: Fiber | null;
   _debugSource?: object | null; // React 18
   _debugStack?: object | null; // React 19
@@ -21,16 +23,19 @@ interface Fiber {
 // React's work tags.
 const HOSTS = new Set([5, 26, 27]); // plain, hoistable and singleton DOM elements
 const COMPONENTS = new Set([0, 1, 2, 11, 14, 15]); // functions, classes, forwardRef, memo
-const MEMO = 14; // its child fiber is the same element again
+const MEMO = 14; // its child fiber is the same element again, with props that may be older
+const SIMPLE_MEMO = 15; // one fiber, which keeps the old props when it skips a render
 const OFFSCREEN = 22; // Suspense content; it has state while hidden
 // Fibers made from an element and holding its props. The rest are fragments, text and internals.
 const ELEMENTS = new Set([...HOSTS, ...COMPONENTS, 8, 9, 10, 12, 13, 16]);
 
 interface Visit {
   fiber: Fiber;
-  /** File that wrote the element, if known. */
+  /** File that wrote the element, if known for certain. */
   origin: string | undefined;
-  /** True for elements that reached React without passing through our JSX runtime. */
+  /** Files that may have written it, when several could. */
+  suspects: Set<string> | undefined;
+  /** True for elements that reached React without passing through our runtime. */
   lost: boolean;
   /** Closest component above, or the root: tells the appearances of a file apart. */
   instance: Fiber;
@@ -41,7 +46,7 @@ let warned = false;
 
 function readTree<T>(read: (store: OriginStore) => T, fallback: T): T {
   try {
-    const store = (globalThis as Record<symbol, unknown>)[Symbol.for("pagecrew.origin")] as OriginStore | undefined;
+    const store = (globalThis as Record<symbol, unknown>)[STORE_KEY] as OriginStore | undefined;
     return store ? read(store) : fallback;
   } catch (error) {
     if (!warned) console.warn("[pagecrew] Could not read the React tree, so no frames will be shown.", error);
@@ -58,11 +63,11 @@ interface Container {
 let containers: Container[] = [];
 let observer: MutationObserver | undefined;
 let changed = true;
-let createdAtScan = -1;
+let countAtScan = -1;
 
 /**
  * Nodes React renders into. The list is kept while no node comes or goes and no element is
- * created, since painting, hydrating or leaving the page takes one of the two.
+ * created. Hydrating a prebuilt element does neither, so that root waits for the next change.
  */
 function findContainers(store: OriginStore): Container[] {
   if (!observer) {
@@ -72,7 +77,7 @@ function findContainers(store: OriginStore): Container[] {
     observer.observe(document, { childList: true, subtree: true });
   }
   if (observer.takeRecords().length > 0) changed = true;
-  if (!changed && createdAtScan === store.created) return containers;
+  if (!changed && countAtScan === store.count) return containers;
 
   containers = [];
   for (const node of [document, ...document.querySelectorAll("*")]) {
@@ -81,7 +86,7 @@ function findContainers(store: OriginStore): Container[] {
     }
   }
   changed = false;
-  createdAtScan = store.created;
+  countAtScan = store.count;
   return containers;
 }
 
@@ -101,9 +106,15 @@ function walk(store: OriginStore, visit: (visited: Visit) => boolean): void {
     for (let fiber = parent.child; fiber; fiber = fiber.sibling) {
       if (isHidden(fiber)) continue;
       const props = fiber.memoizedProps;
-      const origin = typeof props === "object" && props !== null ? store.props.get(props) : undefined;
-      const lost = !origin && ELEMENTS.has(fiber.tag) && parent.tag !== MEMO;
-      const visited: Visit = { fiber, origin, lost, instance, above };
+      const same = parent.tag === MEMO; // Already visited as its parent.
+      let origin = !same && typeof props === "object" && props !== null ? store.props.get(props) : undefined;
+      const suspects =
+        origin && fiber.tag === SIMPLE_MEMO
+          ? memoSuspects(store, props as object, origin, fiber._debugOwner)
+          : undefined;
+      if (suspects) origin = undefined;
+      const lost = !origin && !same && ELEMENTS.has(fiber.tag);
+      const visited: Visit = { fiber, origin, suspects, lost, instance, above };
       if (visit(visited)) descend(fiber, COMPONENTS.has(fiber.tag) ? fiber : instance, visited);
     }
   };
@@ -123,17 +134,34 @@ function outermostElements(fiber: Fiber): Group {
 }
 
 /**
- * Whether a lost element sits between this one and the component that created it, or the
- * root if that component is not above. It could be from the same file, and the real outermost.
+ * Whether an element is lost for a file: of unknown origin, or made by another file with
+ * createElement, which may be building again one of this file.
  */
-function isUnderLost({ fiber, above }: Visit): boolean {
+function isLostFor(store: OriginStore, { fiber, origin, lost }: Visit, file: string): boolean {
+  return lost || (origin !== undefined && origin !== file && store.created.has(fiber.memoizedProps as object));
+}
+
+/**
+ * Whether the outermost element could be a lost one above this match.
+ *
+ * Up to the component that created the match, or the root if it is not above, any lost element
+ * could. Further up, only one that carries something the file passed as a prop: if it is a
+ * render function, the match may be what it returned.
+ */
+function isUnderLost(store: OriginStore, { fiber, above }: Visit, file: string): boolean {
   const owner = fiber._debugOwner;
-  let lost = false;
+  let inside = true;
   for (let visited = above; visited; visited = visited.above) {
-    if (owner && (visited.fiber === owner || visited.fiber.alternate === owner)) return lost;
-    lost ||= visited.lost;
+    if (owner && sameOwner(visited.fiber, owner)) inside = false;
+    if (isLostFor(store, visited, file) && (inside || carriesValue(store, visited.fiber, file))) return true;
   }
-  return lost;
+  return false;
+}
+
+function carriesValue(store: OriginStore, fiber: Fiber, file: string): boolean {
+  return Object.values(fiber.memoizedProps ?? {}).some(
+    (value) => (typeof value === "function" || typeof value === "object") && value && store.values.get(value) === file,
+  );
 }
 
 /** Whether a lost element still carries something written in the file. */
@@ -161,15 +189,18 @@ function resolveAbsolute(store: OriginStore, file: string): Group[] {
   const lost: Visit[] = [];
   walk(store, (visited) => {
     if (visited.origin === file) matches.push(visited);
-    else if (visited.lost) lost.push(visited);
+    else if (isLostFor(store, visited, file)) lost.push(visited);
     return visited.origin !== file;
   });
 
   // Any lost element that could be from this file makes the whole answer uncertain.
   const instances = new Set(matches.map(({ instance }) => instance));
   const uncertain =
-    matches.some(isUnderLost) ||
-    lost.some(({ fiber, instance }) => instances.has(instance) || isMarked(store, fiber, file));
+    matches.some((match) => isUnderLost(store, match, file)) ||
+    lost.some(
+      ({ fiber, instance, suspects }) =>
+        instances.has(instance) || suspects?.has(file) || isMarked(store, fiber, file),
+    );
   return uncertain ? [] : group(matches);
 }
 
