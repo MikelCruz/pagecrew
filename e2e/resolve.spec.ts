@@ -176,7 +176,7 @@ test(`lists the files on the page and survives an unreadable tree (${combo})`, a
     const { files, broken } = await page.evaluate(async (clientUrl) => {
       const { listRenderedFiles, resolveFile } = await import(clientUrl);
       const files: string[] = listRenderedFiles();
-      Object.assign(document.body, { __reactContainer$unknown: { stateNode: {} } });
+      document.body.append(Object.assign(document.createElement("div"), { __reactContainer$unknown: { stateNode: {} } }));
       return { files, broken: [resolveFile("src/App.jsx"), resolveFile("src/App.jsx"), listRenderedFiles()] };
     }, CLIENT_URL);
 

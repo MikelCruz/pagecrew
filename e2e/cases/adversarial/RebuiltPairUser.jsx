@@ -1,10 +1,11 @@
 import { createElement } from "react";
-import { first, second } from "./rebuiltPair.jsx";
+import { renderFirst, renderSecond } from "./rebuiltPair.jsx";
 
 export default function RebuiltPairUser() {
+  const second = renderSecond();
   return (
     <>
-      {first}
+      {renderFirst()}
       {createElement(second.type, { ...second.props })}
     </>
   );
