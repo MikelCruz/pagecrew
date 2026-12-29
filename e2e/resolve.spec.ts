@@ -1,14 +1,10 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { type Case, cases, type HotEdit, type State } from "./cases/expected";
-import { COMBOS, requireCombo } from "./combo";
-
-interface Server {
-  url: string;
-  close(): Promise<void>;
-}
+import { requireCombo } from "./combo";
+import { CLIENT_URL, combo, compare, hasMarker, provenance, resultsFile, setMarker, type Server, warmUp } from "./harness";
 
 interface Verdict {
   outcome: "hit" | "noFrame" | "wrong";
@@ -16,9 +12,6 @@ interface Verdict {
   got?: string[][];
 }
 
-const combo = process.env.COMBO ?? "v8r19";
-const CLIENT_URL = "/@id/__x00__pagecrew:client";
-const results = join(import.meta.dirname, "results");
 
 let root: string;
 let start: (options?: { plugin?: boolean }) => Promise<Server>;
@@ -27,22 +20,6 @@ test.beforeAll(async () => {
   root = requireCombo(combo);
   ({ start } = await import(pathToFileURL(join(root, "serve.mjs")).href));
 });
-
-const setMarker = (page: Page) => page.evaluate(() => void Object.assign(window, { pagecrewMarker: true }));
-const hasMarker = (page: Page) => page.evaluate(() => "pagecrewMarker" in window);
-
-/** Late dependency optimization reloads the page once, so visit until nothing reloads. */
-async function warmUp(page: Page, server: Server): Promise<void> {
-  for (const path of ["", "cases/index.html"]) {
-    await expect(async () => {
-      await page.goto(server.url + path);
-      await setMarker(page);
-      await page.waitForLoadState("networkidle");
-      await page.waitForTimeout(500);
-      expect(await hasMarker(page)).toBe(true);
-    }).toPass({ timeout: 60_000 });
-  }
-}
 
 async function openState(page: Page, server: Server, state: State): Promise<void> {
   if (state === "studio-loading") {
@@ -78,42 +55,9 @@ async function openState(page: Page, server: Server, state: State): Promise<void
 }
 
 async function classify(page: Page, { file, expected }: Case): Promise<Verdict> {
-  return page.evaluate(
-    async ({ file, expected, clientUrl }) => {
-      const wanted = expected.map((group) =>
-        group.map((selector) => {
-          const found = document.querySelectorAll(selector);
-          if (found.length !== 1) throw new Error(`Broken label: "${selector}" matches ${found.length} elements`);
-          return found[0];
-        }),
-      );
-
-      const { resolveFile } = await import(clientUrl);
-      const got: Element[][] = resolveFile(file);
-
-      const same = (a: Element[], b: Element[]) => a.length === b.length && a.every((element) => b.includes(element));
-      const left = [...wanted];
-      const allFound = got.every((group) => {
-        const index = left.findIndex((other) => same(group, other));
-        if (index === -1) return false;
-        left.splice(index, 1);
-        return true;
-      });
-      if (allFound && left.length === 0) return { outcome: "hit" as const };
-
-      const describe = (element: Element) => {
-        const id = element.id ? `#${element.id}` : "";
-        const parent = element.parentElement;
-        const inside = parent ? `${parent.tagName.toLowerCase()}${parent.id ? `#${parent.id}` : ""} > ` : "";
-        return `${inside}${element.tagName.toLowerCase()}${id}`;
-      };
-      return {
-        outcome: got.length === 0 ? ("noFrame" as const) : ("wrong" as const),
-        got: got.map((group) => group.map(describe)),
-      };
-    },
-    { file, expected, clientUrl: CLIENT_URL },
-  );
+  const { right, other, got } = await compare(page, file, expected);
+  if (other === 0 && right === expected.length) return { outcome: "hit" };
+  return { outcome: got.length === 0 ? "noFrame" : "wrong", got };
 }
 
 /** Edits the copy in .matrix/, runs `check`, and always puts the file back. */
@@ -137,13 +81,9 @@ async function withHotEdit<T>(page: Page, file: string, edit: HotEdit, check: ()
   }
 }
 
-const installed = (name: string): string =>
-  JSON.parse(readFileSync(join(root, "node_modules", name, "package.json"), "utf8")).version;
-
 test(`source files resolve to their elements (${combo})`, async ({ browser }) => {
   test.setTimeout(300_000);
-  const output = join(results, `resolve-${combo}.json`);
-  rmSync(output, { force: true });
+  const save = resultsFile(`resolve-${combo}.json`);
 
   expect(cases).toHaveLength(60);
   expect(new Set(cases.map(({ name }) => name)).size).toBe(60);
@@ -153,7 +93,7 @@ test(`source files resolve to their elements (${combo})`, async ({ browser }) =>
   const messages: string[] = [];
   try {
     const first = await browser.newPage();
-    await warmUp(first, server);
+    await warmUp(first, server, ["", "cases/index.html"]);
     await first.close();
 
     for (const item of cases) {
@@ -187,10 +127,7 @@ test(`source files resolve to their elements (${combo})`, async ({ browser }) =>
     hitsExpectingElements: count("hit", false),
     hitsExpectingNothing: count("hit", true),
   };
-  const reactPlugin = COMBOS[combo].plugin[0];
-  const versions = Object.fromEntries(["vite", "react", "react-dom", reactPlugin].map((name) => [name, installed(name)]));
-  mkdirSync(results, { recursive: true });
-  writeFileSync(output, `${JSON.stringify({ combo, versions, summary, messages, cases: verdicts }, null, 2)}\n`);
+  save({ ...provenance(combo, root), summary, messages, cases: verdicts });
 
   expect(messages).toEqual([]);
   expect(summary.wrong).toBe(0);
@@ -204,7 +141,7 @@ test(`the app renders the same HTML with and without the plugin (${combo})`, asy
     const server = await start({ plugin });
     const page = await browser.newPage();
     try {
-      await warmUp(page, server);
+      await warmUp(page, server, [""]);
       await openState(page, server, "studio");
       return await page.evaluate(() => ({
         html: document.getElementById("root")?.innerHTML,
@@ -234,7 +171,7 @@ test(`lists the files on the page and survives an unreadable tree (${combo})`, a
 
   const server = await start();
   try {
-    await warmUp(page, server);
+    await warmUp(page, server, [""]);
     await openState(page, server, "studio");
     const { files, broken } = await page.evaluate(async (clientUrl) => {
       const { listRenderedFiles, resolveFile } = await import(clientUrl);

@@ -1,0 +1,47 @@
+// Stands in for a published library: no JSX, so its elements have no known origin.
+import { cloneElement, createContext, createElement, useRef } from "react";
+
+const Settings = createContext(null);
+
+export function LibProvider({ children }) {
+  return createElement(Settings.Provider, { value: "settings" }, children);
+}
+
+export function LibFrame({ children }) {
+  return createElement("div", { className: "lib-frame" }, children);
+}
+
+export function LibList({ items, renderRow }) {
+  return createElement(
+    "div",
+    { className: "lib-list" },
+    items.map(renderRow),
+    createElement("div", { className: "lib-scrollbar" }),
+  );
+}
+
+// Like a tooltip or a slot: adds a ref to the element it is given.
+export function LibTooltip({ children }) {
+  const ref = useRef(null);
+  return cloneElement(children, { ref });
+}
+
+// Builds the element again instead of cloning it.
+export function LibRebuild({ children }) {
+  return createElement(children.type, { ...children.props });
+}
+
+// Builds the element again around other content.
+export function LibRefill({ children, content }) {
+  return createElement(children.type, { ...children.props }, content);
+}
+
+// Keeps the element and replaces its content.
+export function LibReplace({ children, content }) {
+  const ref = useRef(null);
+  return cloneElement(children, { ref }, content);
+}
+
+export function libHolder() {
+  return createElement("div", { className: "lib-holder" });
+}

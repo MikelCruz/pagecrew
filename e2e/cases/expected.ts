@@ -1,4 +1,5 @@
-// 60 hand-labelled cases, written from the source before the resolver existed.
+// 60 hand-labelled cases, written from the component source. The resolver was not on disk
+// yet, but its approach was already decided by whoever wrote the labels.
 //
 // A file paints the outermost DOM elements produced by the React elements written in
 // it, component elements included. One group per appearance of the component that

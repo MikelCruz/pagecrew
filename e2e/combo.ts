@@ -36,6 +36,7 @@ export function expectedCopies(combo: string): Map<string, Buffer> {
   };
   add(join(repo, "examples", "studio"), "");
   add(join(repo, "e2e", "cases", "app"), "cases/");
+  add(join(repo, "e2e", "cases", "adversarial"), "adversarial/");
   copies.set("serve.mjs", readFileSync(join(repo, "e2e", "serve.mjs")));
 
   const config = String(copies.get("vite.config.js"));
@@ -67,7 +68,7 @@ export function requireCombo(combo: string): string {
   const copies = expectedCopies(combo);
   copies.delete("package.json"); // Rewritten by the install; the ready file covers its versions.
   for (const [path, content] of copies) compare(path, content);
-  for (const dir of ["src", "public", "cases"]) {
+  for (const dir of ["src", "public", "cases", "adversarial"]) {
     for (const file of listFiles(join(target, dir))) {
       if (!copies.has(`${dir}/${file}`)) stale.push(`${dir}/${file}`);
     }
