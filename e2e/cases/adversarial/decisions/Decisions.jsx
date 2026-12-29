@@ -3,9 +3,11 @@ import AroundLazy from "./AroundLazy.jsx";
 import AroundMemo from "./AroundMemo.jsx";
 import BoundaryUser from "./BoundaryUser.jsx";
 import BoxUser from "./BoxUser.jsx";
+import CallsImported from "./CallsImported.jsx";
 import CallsRender from "./CallsRender.jsx";
 import ContextAndDiv from "./ContextAndDiv.jsx";
 import ContextAndNav from "./ContextAndNav.jsx";
+import ContextAroundHelper from "./ContextAroundHelper.jsx";
 import ContextCloning from "./ContextCloning.jsx";
 import Hello from "./Hello.jsx";
 import IgnoresUpdates from "./IgnoresUpdates.jsx";
@@ -20,6 +22,8 @@ import MemoCard from "./MemoCard.jsx";
 import NavUser from "./NavUser.jsx";
 import OtherProp from "./OtherProp.jsx";
 import OwnContent from "./OwnContent.jsx";
+import PassesHandler from "./PassesHandler.jsx";
+import PassesImported from "./PassesImported.jsx";
 import PassesRender from "./PassesRender.jsx";
 import Providers from "./Providers.jsx";
 import RebuildAround from "./RebuildAround.jsx";
@@ -27,6 +31,7 @@ import ShortContext from "./ShortContext.jsx";
 import SlotAround from "./SlotAround.jsx";
 import SuspenseUser from "./SuspenseUser.jsx";
 import TwoContexts from "./TwoContexts.jsx";
+import { cardText } from "./cardText.jsx";
 import HiddenInside from "./hiddenInside.jsx";
 import HiddenRest from "./hiddenRest.jsx";
 import { hotHidden } from "./hotHidden.jsx";
@@ -65,6 +70,10 @@ export default function Decisions() {
       <div id="library-box"><LibraryBox><p>Given</p></LibraryBox></div>
       <div id="calls"><CallsRender render={() => <p>Given</p>} /></div>
       <div id="passes"><PassesRender renderItem={(item) => <p key={item}>{item}</p>} /></div>
+      <div id="context-helper"><ContextAroundHelper /></div>
+      <div id="calls-imported"><CallsImported render={cardText} /></div>
+      <div id="passes-imported"><PassesImported renderItem={cardText} /></div>
+      <div id="passes-handler"><PassesHandler onPress={() => setUpdates(0)} /></div>
       <div id="keeps"><KeepsFirst><p>Given</p></KeepsFirst></div>
       <div id="ignores"><IgnoresUpdates><p>Given</p></IgnoresUpdates></div>
       <div id="effect"><MadeInEffect><p>Given</p></MadeInEffect></div>
