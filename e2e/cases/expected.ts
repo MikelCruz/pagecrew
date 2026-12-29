@@ -4,6 +4,11 @@
 // A file paints the outermost DOM elements produced by the React elements written in
 // it, component elements included. One group per appearance of the component that
 // contains them. Order does not matter. [] means the file paints nothing of its own.
+//
+// Two exceptions, for files that only give data to the app or wrap what they are given:
+// - The element of a context provider paints nothing. The file's own elements below it do.
+// - What a component received in its props is not painted by the file that passes it on.
+//
 // Every selector must match exactly one element.
 
 export type State =
@@ -41,7 +46,7 @@ export const cases: Case[] = [
   { name: "entry file", file: "src/main.jsx", state: "studio", expected: [app] },
   { name: "app inside a provider", file: "src/App.jsx", state: "studio", expected: [app] },
   { name: "app with an open portal", file: "src/App.jsx", state: "studio-modal", expected: [[...app, "body > .backdrop"]] },
-  { name: "context provider", file: "src/context/CartContext.jsx", state: "studio", expected: [app] },
+  { name: "context provider", file: "src/context/CartContext.jsx", state: "studio", expected: [] },
   { name: "single element", file: "src/components/Header.jsx", state: "studio", expected: [["header.header"]] },
   { name: "component used in two places", file: "src/components/Logo.jsx", state: "studio", expected: [["header .logo"], ["footer .logo"]] },
   { name: "early return, before", file: "src/components/Newsletter.jsx", state: "studio", expected: [["form.newsletter"]] },
@@ -110,7 +115,7 @@ export const cases: Case[] = [
     name: "hot: context provider",
     file: "src/context/CartContext.jsx",
     state: "studio",
-    expected: [app],
+    expected: [],
     hot: { from: "useState(0)", to: "useState(7)", shows: { selector: ".cart", text: "Basket (7)" } },
   },
   {
