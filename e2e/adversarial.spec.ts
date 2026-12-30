@@ -231,6 +231,7 @@ test(`what a component uses can change in a hot update (${combo})`, async ({ pag
     { user: "Helper", file: "parts.jsx", from: "const show = (text) => <p>{text}</p>;", to: "const show = (text) => (\n  <p>Moved {text}</p>\n);", text: "Moved helped" },
     { user: "Constant", file: "parts.jsx", from: "const EMPTY = <p>empty</p>;", to: "const EMPTY = (\n  <p>Moved</p>\n);", text: "Moved" },
     { user: "ImportedHelper", file: "shared.jsx", from: "sharedRow = (text) => <p>{text}</p>;", to: "sharedRow = (text) => (\n  <p>Moved {text}</p>\n);", text: "Moved row" },
+    { user: "ImportedIcons", file: "maps.jsx", from: "home: <p>home</p>", to: "home: (\n    <p>Moved</p>\n  )", text: "Moved" },
     // It stops being its work.
     { user: "Helper", file: "parts.jsx", from: 'Helped = () => show("helped");', to: 'Helped = () => useContext(Painter)("given");', text: "given", tag: "em", right: 0 },
   ];
