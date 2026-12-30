@@ -38,9 +38,9 @@ export default function pagecrew(): Plugin[] {
       enforce: "post", // After JSX is compiled, before Vite resolves the imports.
       apply,
       transform(code, id, options) {
-        const [file, query] = id.split("?");
-        // Other queries ask for something else about the file, such as its text.
-        if (options?.ssr || !/^((t|v|import)(=[^&]*)?(&|$))*$/.test(query ?? "")) return;
+        const [file, query = ""] = id.split("?");
+        // With these, what comes is something about the file, such as its text.
+        if (options?.ssr || /(^|&)(raw|url|worker|sharedworker)\b/.test(query)) return;
         if (file.startsWith("\0") || file.includes("/node_modules/")) return;
         if (!/\.[jt]sx$/.test(file) && !code.includes("jsxDEV(")) return; // MDX, for example.
         let program: unknown;
@@ -50,10 +50,13 @@ export default function pagecrew(): Plugin[] {
         // What was redirected keeps its place, so the tree of the input is still right.
         const { imports, ...description } = describeFile(output, parse(code));
         const readers = imports.map((name) => `${name}: () => ${name}`).join(", ");
+        // Another query may ask for a part of the file, which is a module of its own.
+        const part = query.split("&").filter((name) => name && !/^(t|v|import)(=|$)/.test(name)).join("&");
+        const last = part ? `, ${JSON.stringify(`?${part}`)}` : "";
         // At the end, so the source map is still right too.
         const added = [
           `import { defineFile as _pagecrewDefine } from ${JSON.stringify(ORIGIN_IMPORT)};`,
-          `_pagecrewDefine(${JSON.stringify(file)}, ${JSON.stringify(description)}, { ${readers} }, ${hidden});`,
+          `_pagecrewDefine(${JSON.stringify(file)}, ${JSON.stringify(description)}, { ${readers} }, ${hidden}${last});`,
         ];
         return { code: [output, ...added, ""].join("\n"), map: null };
       },

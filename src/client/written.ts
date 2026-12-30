@@ -1,7 +1,7 @@
 // Which elements a component wrote itself: those in its own code and in what that code uses.
 import { fingerprint, sitesIn } from "../shared/definitions";
 import type { OriginStore } from "../shared/origin";
-import { asElement, read } from "./values";
+import { asElement, read, valuesOf } from "./values";
 
 interface Definition {
   print: string;
@@ -105,14 +105,35 @@ export class Code {
   }
 }
 
-/** The values along a path such as `ui.row`, which starts at an import. */
+/** Values to look at for one path. Past it, nothing is proof. */
+const LIMIT = 1000;
+
+/**
+ * The values along a path such as `ui.row`, which starts at an import. In `icons.*` they are all
+ * those in the map or list, as only running the code would tell which one it takes.
+ */
 function valuesAt(readImport: (name: string) => unknown, path: string): unknown[] {
   const [first, ...rest] = path.split(".");
-  const values = [readImport(first)];
+  const found = [readImport(first)];
+  let last = found;
   for (const name of rest) {
-    const value = values[values.length - 1];
-    if ((typeof value !== "object" && typeof value !== "function") || value === null) break;
-    values.push(read(value, name));
+    const next: unknown[] = [];
+    for (const value of last) {
+      if ((typeof value !== "object" && typeof value !== "function") || value === null) continue;
+      if (name !== "*") next.push(read(value, name));
+      else if (typeof value === "object" && !asElement(value)) {
+        try {
+          for (const item of valuesOf(value)) {
+            next.push(item);
+            if (found.length + next.length > LIMIT) return [];
+          }
+        } catch {
+          return []; // A revoked proxy.
+        }
+      }
+    }
+    found.push(...next);
+    last = next;
   }
-  return values;
+  return found;
 }

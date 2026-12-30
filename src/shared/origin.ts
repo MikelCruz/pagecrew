@@ -8,7 +8,7 @@ export interface Owner {
 export interface Part {
   /** Elements written there. */
   sites: string[];
-  /** Other names it uses, of this file or imported. Those imported may be paths, such as `ui.row`. */
+  /** Other names it uses, of this file or imported. Those imported may be paths, such as `ui.row` or `icons.*`. */
   uses: string[];
 }
 
@@ -50,7 +50,7 @@ export interface OriginStore {
   sites: WeakMap<object, string>;
   /** Fingerprint of each function, to the files that define it. */
   definitions: Map<string, Map<string, Definition>>;
-  /** Files whose current version may create elements this cannot see. */
+  /** Modules whose current version may create elements this cannot see: a file, maybe with a query. */
   hidden: Set<string>;
   /** Grows with every element, so the client knows when to look for new roots. */
   count: number;

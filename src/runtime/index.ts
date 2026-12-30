@@ -116,6 +116,7 @@ export function defineFile(
   { functions, parts }: { functions: Record<string, string[]>; parts: Record<string, Part> },
   imports: Record<string, () => unknown>,
   hidden: boolean,
+  query = "",
 ): void {
   const readImport = (name: string): unknown => {
     try {
@@ -130,6 +131,6 @@ export function defineFile(
     if (files) files.set(file, definition);
     else store.definitions.set(print, new Map([[file, definition]]));
   }
-  if (hidden) store.hidden.add(file);
-  else store.hidden.delete(file);
+  if (hidden) store.hidden.add(file + query);
+  else store.hidden.delete(file + query);
 }

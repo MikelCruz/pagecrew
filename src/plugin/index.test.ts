@@ -84,8 +84,15 @@ describe("app files", () => {
   });
 
   it("are left alone when something else than the module is asked for", () => {
-    for (const query of ["raw", "url", "worker", "part=1", "t=1&raw", "import&raw"]) expect(transform(`/app/src/A.jsx?${query}`)).toBeUndefined();
+    for (const query of ["raw", "url", "worker", "sharedworker", "t=1&raw", "import&raw"]) expect(transform(`/app/src/A.jsx?${query}`)).toBeUndefined();
     for (const query of ["t=1", "import", "v=1a&t=1"]) expect(transform(`/app/src/A.jsx?${query}`)).toBeDefined();
+  });
+
+  it("are modules of their own when a query asks for a part", () => {
+    const last = (id: string) => transform(id)!.code.trimEnd().split("\n").at(-1);
+    expect(last("/app/src/A.jsx?tsr-split=component&t=1")).toMatch(/^_pagecrewDefine\("\/app\/src\/A.jsx", .*false, "\?tsr-split=component"\);$/);
+    expect(last("/app/src/A.jsx?t=1")).toMatch(/false\);$/);
+    expect(transform("/app/src/A.jsx?tsr-split=component")!.code).toContain('_pagecrewIn("/app/src/A.jsx"');
   });
 
   it("can have another extension if they have compiled JSX", () => {

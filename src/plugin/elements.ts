@@ -124,7 +124,7 @@ export function hidesCreateElement(code: string, parse: (code: string) => unknow
 interface Reference {
   start: number;
   name: string;
-  /** With the properties read from it, such as `ui.row`. */
+  /** With the properties read from it, such as `ui.row`, or `icons.*` if only running it tells which. */
   path: string;
 }
 
@@ -139,8 +139,10 @@ function referencesTo(names: ReadonlySet<string>, program: Node): Reference[] {
       if (names.has(name) && !scopes.some((scope) => scope.has(name))) found.push({ start: node.start, name, path: name + path });
       return;
     }
-    const isMember = node.type === "MemberExpression" && !node.computed && (node.property as Node).type === "Identifier";
-    if (isMember) return search(node.object as Node, `.${(node.property as Node).name}${path}`);
+    if (node.type === "MemberExpression") {
+      if (node.computed) search(node.property as Node, "");
+      return search(node.object as Node, `.${node.computed ? "*" : (node.property as Node).name}${path}`);
+    }
 
     const declared = node.type === "Program" ? [] : declaredBy(node);
     if (declared.length > 0) scopes.push(new Set(declared));
@@ -225,9 +227,10 @@ export function describeFile(code: string, tree: unknown): FileDescription {
 
   const functions: Record<string, string[]> = {};
   visit(program, (node) => {
-    // What a method of an object is as a function starts at its name.
-    if (!/^(Function|ArrowFunction|Class)(Declaration|Expression)$/.test(node.type) && !(node.type === "Property" && node.method)) return;
-    const print = fingerprint(code.slice(node.start, node.end));
+    const isMethod = (node.type === "Property" && node.method) || (node.type === "MethodDefinition" && node.static && node.kind === "method");
+    if (!isMethod && !/^(Function|ArrowFunction|Class)(Declaration|Expression)$/.test(node.type)) return;
+    // The code of a method, as a function, starts after `static`.
+    const print = fingerprint(code.slice(node.start, node.end).replace(/^static\b(?!\s*\()/, ""));
     const uses = usesOf(node).filter(isUseful);
     // The same code may mean something else in another scope: only what both use is certain.
     functions[print] = Object.hasOwn(functions, print) ? functions[print].filter((path) => uses.includes(path)) : uses;

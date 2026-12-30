@@ -154,7 +154,7 @@ function group(matches: Match[]): Group[] {
 }
 
 function resolveAbsolute(store: OriginStore, file: string, isLastTry = false): Group[] {
-  if (store.hidden.has(file)) return [];
+  if ([...store.hidden].some((id) => id === file || id.startsWith(`${file}?`))) return [];
   const matches: Match[] = [];
   const received = new Received(isLastTry ? 0 : undefined);
   const code = new Code(store);
