@@ -1,2 +1,4 @@
 /** A component of the app in a file with no JSX. */
-export const PlainCalls = ({ render }) => render("plain");
+export function PlainCalls(props) {
+  return props.render("plain");
+}

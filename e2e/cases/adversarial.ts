@@ -159,7 +159,7 @@ const proof: Pick<AdversarialCase, "name" | "file" | "expected" | "open">[] = [
   { name: "elements are all those of an imported list", file: "ImportedAll.jsx", expected: [["#ImportedAll > p"]] },
   { name: "component is a static method", file: "StaticMethod.jsx", expected: [["#StaticMethod > p"]] },
   { name: "file is asked for with a query, imported helper", file: "SplitHelper.jsx", expected: [["#SplitHelper > p"]] },
-  { name: "file is asked for with a query, keyed after a spread", file: "SplitKeyed.jsx", expected: [["#SplitKeyed > p"]] },
+  { name: "file is asked for with a query, keyed after a spread", file: "split.jsx", expected: [["#SplitKeyed > p"]] },
 ];
 
 /** The same, without a function that means nothing: these are about the ones that do. */

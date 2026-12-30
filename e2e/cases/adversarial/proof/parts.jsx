@@ -69,8 +69,8 @@ export class Static {
   static Title({ text }) {
     return show(text);
   }
-  static Calls({ render }) {
-    return render("static");
+  static Calls(props) {
+    return props.render("static");
   }
 }
 
