@@ -1,6 +1,6 @@
 // The layer over the app: one cursor per agent and a frame on what it reads or edits.
 import type { AgentView } from "../shared/types";
-import { duration, type Flight, MAX_MS, type Point, sample, takeOff } from "./engine";
+import { duration, type Flight, MAX_MS, MIN_MS, type Point, sample, takeOff } from "./engine";
 import { type Box, boxOf, edgePoint, firstFree, intersect, isInView } from "./geometry";
 import { isInside, isSeen, MODALS, openModals } from "./seen";
 import { ARROW, COLORS, HOST_STYLE, STYLES } from "./styles";
@@ -358,7 +358,7 @@ export function createOverlay({
     type.textContent = ` · ${view.type}`;
     who.append(name, type);
     tag.append(who, file);
-    root.append(arrow, tag);
+    root.append(tag, arrow);
     const label = element("div", "label", "label", view.id);
     label.style.setProperty("--c", color);
     label.hidden = true;
@@ -702,11 +702,13 @@ export function createOverlay({
         const step = sample(agent.flight, target.pos, now);
         agent.flight.velocity = step.velocity;
         landing = step.landing;
-        const t = Math.min(1, (now - agent.flight.start) / agent.flight.ms);
+        // The arrow and name change sides on arriving at an edge, and on leaving anywhere else.
+        const p = target.place === "edge" ? landing : Math.min(1, (now - agent.flight.start) / MIN_MS);
+        const t = step.done ? 1 : p * p * (3 - 2 * p);
         const from = agent.flight.offset;
         pos = step;
         offset = { x: from.x + (offset.x - from.x) * t, y: from.y + (offset.y - from.y) * t };
-        rotation = agent.flight.turn + shortest(rotation - agent.flight.turn) * (1 - (1 - t) ** 2);
+        rotation = agent.flight.turn + shortest(rotation - agent.flight.turn) * t;
         if (step.done) agent.flight = null;
       } else {
         rotation = agent.turn + shortest(rotation - agent.turn);

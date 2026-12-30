@@ -596,6 +596,8 @@ test(`the edge arrow turns the short way, and turns back (${combo})`, async ({ b
     const moves = pairs(turns).map(([a, b]) => Math.abs(b - a));
     expect(Math.max(...moves), file).toBeLessThan(0.6);
     expect(moves.reduce((a, b) => a + b, 0), file).toBeLessThan(Math.PI + 0.05);
+    // A plain cursor on the way there: it turns as it lands, not with its name across the tip.
+    if (file === FOOTER) expect(Math.max(...moves.slice(0, 8))).toBe(0);
   }
 });
 
