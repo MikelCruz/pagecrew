@@ -481,3 +481,26 @@ test(`an agent that leaves in mid-flight is reported as arrived (${combo})`, asy
   await hook("Stop");
   await expect.poll(() => tab.arrivals.map(({ seq }) => seq)).toEqual([1]);
 });
+
+test(`a frame is cut by its scroller, and an element without a box is still framed (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await tab.page.addStyleTag({ content: ".grid{display:block!important;height:120px;overflow:auto} .step{display:contents}" });
+  await show(tab.page, ".grid");
+  await hook("PreToolUse", { file: CARD });
+  await landed(tab.page);
+  expect((await frame(tab.page).boundingBox())!.height).toBeLessThanOrEqual(121);
+  // Every card scrolled out of its container, which is still on screen.
+  await tab.page.evaluate(() => {
+    const grid = document.querySelector<HTMLElement>(".grid")!;
+    grid.append(Object.assign(document.createElement("div"), { style: "height:600px" }));
+    grid.scrollTop = grid.scrollHeight;
+  });
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
+  await expect(frame(tab.page)).toHaveCount(0);
+
+  await show(tab.page, "#visit");
+  await tab.page.evaluate(() => document.querySelector(".step strong")!.scrollIntoView({ block: "center", behavior: "instant" }));
+  await hook("PreToolUse", { file: STEP });
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "component");
+  expect((await frame(tab.page).boundingBox())!.height).toBeGreaterThan(20);
+});
