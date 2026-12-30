@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type RequestListener } from "node:http";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -61,11 +61,11 @@ interface Run {
   ms: number;
 }
 
-/** Runs the built hook. Without `stdin`, its input is left open and silent. */
-function run(stdin?: string, env: Record<string, string> = {}): Promise<Run> {
+/** Runs the built hook, or other Node arguments. Without `stdin`, its input is left open and silent. */
+function run(stdin?: string, env: Record<string, string> = {}, args = [HOOK]): Promise<Run> {
   return new Promise((resolve, reject) => {
     const started = performance.now();
-    const child = spawn(process.execPath, [HOOK], {
+    const child = spawn(process.execPath, args, {
       cwd: base,
       env: { PATH: process.env.PATH, HOME: base, PAGECREW_HOME: home, ...env },
     });
@@ -83,6 +83,14 @@ function run(stdin?: string, env: Record<string, string> = {}): Promise<Run> {
   });
 }
 
+/** Environment that loads `code` before the hook. The code can leave notes in the file `NOTES`. */
+const preload = (code: string) => ({
+  NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(code)}`,
+  NOTES: join(base, "notes"),
+});
+
+const notes = () => (existsSync(join(base, "notes")) ? readFileSync(join(base, "notes"), "utf8") : "");
+
 function expectSilent(result: Run): void {
   expect(result).toMatchObject({ code: 0, signal: null, stdout: "", stderr: "" });
   expect(result.ms).toBeLessThan(LIMIT_MS);
@@ -99,7 +107,8 @@ async function listen(server: Server): Promise<number> {
   return (server.address() as AddressInfo).port;
 }
 
-const announce = (port: number, at = root) => register({ v: 1, root: at, port, pid: process.pid, token: TOKEN });
+const announce = (port: number, at = root, pid = process.pid) =>
+  register({ v: 1, root: at, port, pid, token: TOKEN });
 
 interface Received {
   method?: string;
@@ -123,21 +132,33 @@ async function record(at = root, answer: RequestListener = (_req, res) => res.wr
   return received;
 }
 
-/** Starts a server that only does `onSocket` with each connection, and announces it. */
-async function accept(onSocket: (socket: Socket) => void) {
+/** Starts a server that only does `onSocket` with each connection, and announces it as `pid`. */
+async function accept(onSocket: (socket: Socket) => void, pid = process.pid) {
   const seen = { connections: 0 };
   const server = createServer((socket) => {
     seen.connections++;
     socket.on("error", () => {});
     onSocket(socket);
   });
-  announce(await listen(server));
+  announce(await listen(server), root, pid);
   return seen;
 }
 
 const hang = () => accept((socket) => socket.resume());
 
 describe("dist/hook.js", () => {
+  const edit = () => ({
+    v: 1,
+    kind: "pre",
+    sessionId: "s1",
+    cwd: root,
+    tool: "Edit",
+    file: join(root, "Card.tsx"),
+    agentId: "a1",
+    agentType: "Explore",
+    toolUseId: "t1",
+  });
+
   it("is a single file that only imports from Node", () => {
     const code = readFileSync(HOOK, "utf8");
     const imports = [...code.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']/g)].map((match) => match[1]);
@@ -156,34 +177,58 @@ describe("dist/hook.js", () => {
     announce(receiver.port);
 
     expectSilent(await run(JSON.stringify(input())));
-    expect(events).toEqual([
-      {
-        v: 1,
-        kind: "pre",
-        sessionId: "s1",
-        cwd: root,
-        tool: "Edit",
-        file: join(root, "Card.tsx"),
-        agentId: "a1",
-        agentType: "Explore",
-        toolUseId: "t1",
-      },
-    ]);
+    expect(events).toEqual([edit()]);
+  });
+
+  // Exact, so that contents, transcripts or anything new cannot get out unnoticed.
+  function expectOnly(received: Received[], event: Record<string, unknown>): void {
+    expect(received).toHaveLength(1);
+    const { method, url, headers, body } = received[0];
+    expect({ method, url }).toEqual({ method: "POST", url: "/event" });
+    expect(JSON.parse(body)).toEqual(event);
+    expect(headers).toEqual({
+      host: expect.stringMatching(/^127\.0\.0\.1:\d+$/),
+      connection: expect.stringMatching(/^(close|keep-alive)$/),
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(body)),
+      "x-pagecrew-token": TOKEN,
+    });
+  }
+
+  it.each([
+    ["Edit", {}, {}],
+    [
+      "Write",
+      { tool_name: "Write", tool_input: { file_path: "Card.tsx", content: "SECRET" } },
+      { tool: "Write" },
+    ],
+    [
+      "Read",
+      { hook_event_name: "PostToolUse", tool_name: "Read", tool_response: { content: "SECRET" } },
+      { tool: "Read", kind: "post" },
+    ],
+  ])("sends only the event of %s, without contents or transcript", async (_tool, over, expected) => {
+    const received = await record();
+    expectSilent(await run(JSON.stringify(input(over))));
+    expectOnly(received, { ...edit(), ...expected });
   });
 
   it.each([
-    ["Edit", input],
-    ["Write", () => input({ tool_name: "Write", tool_input: { file_path: join(root, "x.ts"), content: "SECRET" } })],
-    ["Read", () => input({ hook_event_name: "PostToolUse", tool_name: "Read", tool_response: { content: "SECRET" } })],
-  ])("sends no contents nor transcript of %s", async (_tool, build) => {
+    ["Stop", {}, { kind: "session-stop" }],
+    ["SubagentStop", { agent_id: "a1", agent_type: "Explore" }, { kind: "agent-stop", agentId: "a1", agentType: "Explore" }],
+    ["SessionEnd", { reason: "other" }, { kind: "session-end" }],
+  ])("sends %s, which has no file", async (name, over, expected) => {
     const received = await record();
-    expectSilent(await run(JSON.stringify(build())));
-
-    expect(received).toHaveLength(1);
-    expect(received[0]).toMatchObject({ method: "POST", url: "/event" });
-    expect(received[0].headers["x-pagecrew-token"]).toBe(TOKEN);
-    expect(received[0].headers.origin).toBeUndefined();
-    expect(JSON.stringify(received[0])).not.toMatch(/old_string|new_string|content"|transcript|secret/i);
+    const stdin = {
+      hook_event_name: name,
+      session_id: "s1",
+      transcript_path: "/secret/transcript.jsonl",
+      last_assistant_message: "SECRET",
+      cwd: root,
+      ...over,
+    };
+    expectSilent(await run(JSON.stringify(stdin)));
+    expectOnly(received, { v: 1, sessionId: "s1", cwd: root, ...expected });
   });
 
   it("sends nothing to an unrelated project", async () => {
@@ -194,7 +239,7 @@ describe("dist/hook.js", () => {
     expect(other).toEqual([]);
   });
 
-  it("does not hand the event to a proxy", async () => {
+  it("does not hand the event to a proxy", async ({ skip }) => {
     const proxied: unknown[] = [];
     const port = await listen(
       createHttpServer((req, res) => {
@@ -202,9 +247,16 @@ describe("dist/hook.js", () => {
         res.end();
       }),
     );
-    const received = await record();
     const proxy = `http://127.0.0.1:${port}`;
-    expectSilent(await run(JSON.stringify(input()), { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: proxy, http_proxy: proxy }));
+    const env = { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: proxy, http_proxy: proxy };
+
+    // Older versions of Node ignore these variables, and the test would prove nothing.
+    await run("", env, ["-e", 'require("node:http").get("http://127.0.0.1:1/").on("error", () => {})']);
+    skip(proxied.length === 0, "this version of Node does not take a proxy from the environment");
+    proxied.length = 0;
+
+    const received = await record();
+    expectSilent(await run(JSON.stringify(input()), env));
     expect(received).toHaveLength(1);
     expect(proxied).toEqual([]);
   });
@@ -230,8 +282,12 @@ describe("dist/hook.js never gets in the way", () => {
 
   it("with the entry of a dead process", async () => {
     const pid = spawnSync(process.execPath, ["-e", ""]).pid;
-    register({ v: 1, root, port: 4000, pid, token: TOKEN });
+    // Something else listens on its port by now, and must not be contacted.
+    const seen = await accept((socket) => socket.destroy(), pid);
+    expect(readdirSync(home)).toHaveLength(1);
     expectSilent(await run(JSON.stringify(input())));
+    expect(readdirSync(home)).toEqual([]);
+    expect(seen.connections).toBe(0);
   });
 
   it("with a live process whose port is closed", async () => {
@@ -240,7 +296,19 @@ describe("dist/hook.js never gets in the way", () => {
     const { port } = server.address() as AddressInfo;
     await new Promise((resolve) => server.close(resolve));
     announce(port);
-    expectSilent(await run(JSON.stringify(input())));
+    const received = await record();
+
+    const noteSocketErrors = `
+      import { appendFileSync } from "node:fs";
+      import { Socket } from "node:net";
+      const { emit } = Socket.prototype;
+      Socket.prototype.emit = function (name, ...args) {
+        if (name === "error") appendFileSync(process.env.NOTES, args[0].code + " " + args[0].port);
+        return emit.call(this, name, ...args);
+      };`;
+    expectSilent(await run(JSON.stringify(input()), preload(noteSocketErrors)));
+    expect(notes()).toBe(`ECONNREFUSED ${port}`);
+    expect(received).toHaveLength(1);
   });
 
   it("with a server that never answers", async () => {
@@ -307,8 +375,15 @@ describe("dist/hook.js never gets in the way", () => {
     ["an uncaught error", "throw new Error('late')"],
     ["an unhandled rejection", "Promise.reject(new Error('late'))"],
   ])("with %s outside its own code", async (_name, code) => {
-    // Loaded before the hook, it fails while the hook waits for its input.
-    const script = `data:text/javascript,setTimeout(()=>{${encodeURIComponent(code)}},150)`;
-    expectSilent(await run(undefined, { NODE_OPTIONS: `--import=${script}` }));
+    // It fails while the hook waits for its input.
+    const failLate = `
+      import { writeFileSync } from "node:fs";
+      setTimeout(() => {
+        writeFileSync(process.env.NOTES, "failed");
+        ${code};
+      }, 150);`;
+    expectSilent(await run(undefined, preload(failLate)));
+    // Without this, a failure that never happened would look the same.
+    expect(notes()).toBe("failed");
   });
 });
