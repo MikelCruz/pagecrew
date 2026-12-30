@@ -489,11 +489,10 @@ test(`a frame is cut by its scroller, and an element without a box is still fram
   await hook("PreToolUse", { file: CARD });
   await landed(tab.page);
   expect((await frame(tab.page).boundingBox())!.height).toBeLessThanOrEqual(121);
-  // Every card scrolled out of its container, which is still on screen.
+  // The chosen card scrolled just out of its container, still within the window.
   await tab.page.evaluate(() => {
     const grid = document.querySelector<HTMLElement>(".grid")!;
-    grid.append(Object.assign(document.createElement("div"), { style: "height:600px" }));
-    grid.scrollTop = grid.scrollHeight;
+    grid.scrollTop = document.querySelector<HTMLElement>(".card")!.offsetHeight + 20;
   });
   await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
   await expect(frame(tab.page)).toHaveCount(0);
