@@ -255,6 +255,7 @@ test(`large lists take little time (${combo})`, async ({ page }) => {
     { shape: "RowsGiven", file: "RowsGiven", count: 1 },
     { shape: "RowsGivenLibrary", file: "RowsGivenLibrary", count: 3000 },
     { shape: "RowsGivenMemo", file: "RowsGiven", count: 1 },
+    { shape: "RowsHelped", file: "HelpedRow", count: 3000 },
     // Each row would need its own search of all the data, which goes past the limit.
     { shape: "RowsShared", file: "SharedRow", count: 0 },
   ];

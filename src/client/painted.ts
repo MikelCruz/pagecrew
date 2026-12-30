@@ -17,7 +17,7 @@ interface Given {
   props: Set<object>;
   /** Types of the elements, and names of the components among them: a clone has the same. */
   types: Set<unknown>;
-  functions: Set<unknown>;
+  functions: unknown[];
   /** Elements by what their props hold, once needed: a memo may keep props equal to these. */
   byContent?: Map<string, GivenElement[]>;
   /** Numbers for the objects in those props. */
@@ -51,7 +51,7 @@ export class Received {
   }
 
   #search(props: object | undefined): Given {
-    const given: Given = { elements: [], props: new Set(), types: new Set(), functions: new Set(), complete: true };
+    const given: Given = { elements: [], props: new Set(), types: new Set(), functions: [], complete: true };
     if (!props) return given;
     const seen = new Set<unknown>();
     const pending = [valuesOf(props)];
@@ -72,7 +72,7 @@ export class Received {
         return given;
       }
       const { value } = next;
-      if (typeof value === "function") given.functions.add(value);
+      if (typeof value === "function") given.functions.push(value);
       if (typeof value !== "object" || value === null || seen.has(value)) continue;
       seen.add(value);
       const element = asElement(value);
@@ -157,12 +157,15 @@ export function findPainted(store: OriginStore, match: Fiber, file: string, rece
     const origin = store.props.get(props);
     if (origin === file) return "own";
     if (origin !== undefined) {
-      // Written elsewhere, so it needs proof. An element made out of any component has no owner.
-      const showers = maker ? [maker] : byCreator ? [creator as Fiber] : [creator as Fiber | null, ...above];
-      if (showers.some((shower) => shower && code.holds(shower.type, props))) return "own";
-      if (!showers.some((shower) => shower && code.reaches(shower.type, props))) return "unknown";
+      // Written elsewhere, so it needs proof: it is the work of the component that made it, or of
+      // one around that passed it, or passed a function that makes it.
+      const around = byCreator ? [] : maker ? above.slice(0, above.indexOf(maker) + 1) : above;
+      const showers = [creator as Fiber | null, ...around].filter((shower) => shower !== null);
+      if (showers.some(({ type }) => code.holds(type, props))) return "own";
+      if (!showers.some(({ type }) => code.reaches([type], props))) return "unknown";
       // Unless a function that was received makes it too.
-      return given().complete && ![...given().functions].some((value) => code.reaches(value, props)) ? "own" : "unknown";
+      const { functions, complete } = given();
+      return complete && !code.reaches(functions, props) ? "own" : "unknown";
     }
 
     // From a library, a clone, or createElement in a file that is not transformed.

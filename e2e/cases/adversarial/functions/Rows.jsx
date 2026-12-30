@@ -2,13 +2,14 @@ import { useState } from "react";
 import * as parts from "./parts.jsx";
 import RowsGiven from "./RowsGiven.jsx";
 import RowsGivenLibrary from "./RowsGivenLibrary.jsx";
+import RowsHelped from "./RowsHelped.jsx";
 import RowsLibrary from "./RowsLibrary.jsx";
 import RowsMemo from "./RowsMemo.jsx";
 import RowsPlain from "./RowsPlain.jsx";
 import RowsShared from "./RowsShared.jsx";
 
 const rows = Array.from({ length: 3000 }, (_, id) => ({ id, name: `Row ${id}`, tags: ["a", { b: 1 }] }));
-const shapes = { RowsGiven, RowsGivenLibrary, RowsLibrary, RowsMemo, RowsPlain, RowsShared };
+const shapes = { RowsGiven, RowsGivenLibrary, RowsHelped, RowsLibrary, RowsMemo, RowsPlain, RowsShared };
 const noop = () => {};
 
 // Large lists, to time the resolver.

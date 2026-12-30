@@ -54,18 +54,19 @@ export class Code {
     return definition.sites.has(site) && this.#store.definitions.get(definition.print)?.has(origin) === true;
   }
 
-  /** Whether an element is one the code of a function shows, or is inside what that code uses. */
-  reaches(type: unknown, props: object): boolean {
-    const { sites, props: shown } = this.#reachOf(type);
+  /** Whether an element is one that some of these functions show, or is written in what they use. */
+  reaches(functions: unknown[], props: object): boolean {
+    const { sites, props: shown } = this.#reachOf(functions);
     if (shown.has(props)) return true;
     const site = this.#store.sites.get(props);
     return site !== undefined && sites.get(this.#store.props.get(props) ?? "")?.has(site) === true;
   }
 
-  #reachOf(type: unknown): Reach {
-    let reach = this.#reaches.get(type);
+  #reachOf(functions: unknown[]): Reach {
+    const key = functions.length === 1 ? functions[0] : functions;
+    let reach = this.#reaches.get(key);
     if (reach) return reach;
-    this.#reaches.set(type, (reach = { sites: new Map(), props: new Set() }));
+    this.#reaches.set(key, (reach = { sites: new Map(), props: new Set() }));
     const { sites, props } = reach;
     const add = (file: string, found: Iterable<string>) => {
       const known = sites.get(file);
@@ -74,7 +75,7 @@ export class Code {
     };
 
     const seen = new Set<unknown>();
-    const pending = [type];
+    const pending = [...functions];
     while (pending.length > 0) {
       const value = pending.pop();
       const definition = seen.has(value) ? undefined : definitionOf(value);
