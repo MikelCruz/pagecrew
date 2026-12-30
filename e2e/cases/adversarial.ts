@@ -152,6 +152,14 @@ const proof: Pick<AdversarialCase, "name" | "file" | "expected" | "open">[] = [
   { name: "child is from an imported helper", file: "ChildHelper.jsx", expected: [["#ChildHelper > p"]] },
   { name: "child is from a library function", file: "ChildLibrary.jsx", expected: [["#ChildLibrary > p"]] },
   { name: "element is in the router of its file", file: "Routes.jsx", expected: [["#Routes > em"]] },
+  { name: "element is picked from a map of its file", file: "LocalMap.jsx", expected: [["#LocalMap > p"]] },
+  { name: "function is picked from an imported map", file: "ImportedViews.jsx", expected: [["#ImportedViews > p"]] },
+  { name: "element is picked from an imported map", file: "ImportedIcons.jsx", expected: [["#ImportedIcons > p"]] },
+  { name: "element is inside an imported list", file: "ImportedFirst.jsx", expected: [["#ImportedFirst > p"]] },
+  { name: "elements are all those of an imported list", file: "ImportedAll.jsx", expected: [["#ImportedAll > p"]] },
+  { name: "component is a static method", file: "StaticMethod.jsx", expected: [["#StaticMethod > p"]] },
+  { name: "file is asked for with a query, imported helper", file: "SplitHelper.jsx", expected: [["#SplitHelper > p"]] },
+  { name: "file is asked for with a query, keyed after a spread", file: "SplitKeyed.jsx", expected: [["#SplitKeyed > p"]] },
 ];
 
 /** The same, without a function that means nothing: these are about the ones that do. */
@@ -168,6 +176,16 @@ const unproven: typeof proof = [
   { name: "createElement function of a .js file, called by an object method", file: "PlainToMethod.jsx", expected: [] },
   { name: "function in a parameter with the name of a helper", file: "SameName.jsx", expected: [] },
   { name: "function that the component also imports", file: "SameHelper.jsx", expected: [] },
+  { name: "createElement function of a .js file, called by a static method", file: "StaticCalls.jsx", expected: [] },
+  { name: "menu made from the same list as the page", file: "MenuUser.jsx", expected: [["#MenuUser > nav"]] },
+  { name: "text from the same list as the page", file: "RouteUser.jsx", expected: [["#RouteUser > nav"]] },
+  { name: "function that is also in an imported map", file: "SameView.jsx", expected: [] },
+  // The proof says what a component could make, not what it did. The same through a module or a component used as a value.
+  { name: "function from a context that the component also imports", file: "TwoRoutes.jsx", expected: [], open: true },
+  // The same, with an element.
+  { name: "constant from a context that the component also imports", file: "TwoRoutesConstant.jsx", expected: [["#TwoRoutesConstant > h2"]], open: true },
+  // The plugin does not know the component, so it looks like one of a library. The same on Vite 5 to 7 if it reads the mode.
+  { name: "createElement function of a .js file, called by a component of a .js file", file: "PlainComponent.jsx", expected: [], open: true },
 ];
 
 export const adversarialCases: AdversarialCase[] = [

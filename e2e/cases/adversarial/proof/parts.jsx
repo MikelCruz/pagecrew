@@ -1,6 +1,7 @@
 import { Children, cloneElement, Component, createContext, useContext, useState } from "react";
 import { flexCell, flexRow } from "../lib/proof.js";
 import { chained } from "./chain.jsx";
+import { ICONS, ROUTES, TABS as IMPORTED_TABS, VIEWS as IMPORTED_VIEWS } from "./maps.jsx";
 import * as everything from "./shared.jsx";
 import { shared, sharedRow, ui, useDialog } from "./shared.jsx";
 
@@ -57,6 +58,22 @@ export class Method extends Component {
 const VIEWS = { list: () => <p>list</p>, grid: () => <p>grid</p> };
 export const View = ({ kind }) => VIEWS[kind]();
 
+const MARKS = { star: <p>star</p> };
+export const Mark = ({ name }) => MARKS[name];
+export const ImportedView = ({ kind }) => IMPORTED_VIEWS[kind]();
+export const ImportedIcon = ({ name }) => ICONS[name];
+export const ImportedTab = () => IMPORTED_TABS[0].body;
+export const ImportedTabs = () => IMPORTED_TABS.map(({ id, body }) => <Pass key={id}>{body}</Pass>);
+
+export class Static {
+  static Title({ text }) {
+    return show(text);
+  }
+  static Calls({ render }) {
+    return render("static");
+  }
+}
+
 export const Pass = ({ children }) => children;
 export const Env = () => <p>{process.env.NODE_ENV === "test" ? "test" : "env"}</p>;
 export const CloneOwn = () => cloneElement(<p>clone</p>, { title: "clone" });
@@ -92,3 +109,37 @@ export const Layout = () => (
     <Outlet />
   </>
 );
+
+/** What a provider of another file hands over while the page runs. */
+export const Handed = createContext({});
+const HandedPage = () => useContext(Handed).page;
+const HandedConstant = () => useContext(Handed).constant;
+
+/** The menu and the page come from the same list, but the page is not its work. */
+export const Menu = () => (
+  <>
+    <nav>{ROUTES.map(({ path, label }) => <a key={path} href={path}>{label}</a>)}</nav>
+    <HandedPage />
+  </>
+);
+export const FirstRoute = ({ index }) => (
+  <>
+    <nav>{ROUTES[index].label}</nav>
+    <HandedPage />
+  </>
+);
+/** It receives what is also in the map. */
+export const ViewOr = ({ render, kind }) => (render ?? IMPORTED_VIEWS[kind])();
+
+/** The same function, imported and handed over. */
+export const HandedOr = () => (useContext(Handed).make ?? sharedRow)("handed");
+/** The same constant, imported and handed over. */
+export const ConstantOr = ({ empty }) =>
+  empty ? (
+    shared
+  ) : (
+    <>
+      <h2>Layout</h2>
+      <HandedConstant />
+    </>
+  );

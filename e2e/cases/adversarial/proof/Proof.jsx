@@ -37,22 +37,41 @@ import SameName from "./SameName.jsx";
 import State from "./State.jsx";
 import StoreKept from "./StoreKept.jsx";
 import Views from "./Views.jsx";
+import LocalMap from "./LocalMap.jsx";
+import ImportedViews from "./ImportedViews.jsx";
+import ImportedIcons from "./ImportedIcons.jsx";
+import ImportedFirst from "./ImportedFirst.jsx";
+import ImportedAll from "./ImportedAll.jsx";
+import StaticMethod from "./StaticMethod.jsx";
+import SplitHelper from "./SplitHelper.jsx";
+import SplitKeyed from "./SplitKeyed.jsx";
+import StaticCalls from "./StaticCalls.jsx";
+import MenuUser from "./MenuUser.jsx";
+import RouteUser from "./RouteUser.jsx";
+import SameView from "./SameView.jsx";
+import TwoRoutes from "./TwoRoutes.jsx";
+import TwoRoutesConstant from "./TwoRoutesConstant.jsx";
+import PlainComponent from "./PlainComponent.jsx";
 import { Column } from "./Column.jsx";
+import { ROUTES, VIEWS } from "./maps.jsx";
 import { page, paint } from "./painter.jsx";
-import { keep, Painter, ShowsPage } from "./parts.jsx";
+import { Handed, keep, Painter, ShowsPage } from "./parts.jsx";
 import { paintPlain } from "./plain.js";
-import { sharedRow } from "./shared.jsx";
+import { shared, sharedRow } from "./shared.jsx";
 import { store } from "./store.js";
+// The text of a file must not take the place of the file.
+import text from "./parts.jsx?raw";
 
 keep(paint);
 store.set(paint);
+const handed = { page: ROUTES[0].element, constant: shared, make: (label) => sharedRow(label) };
 const close = location.search === "?close" ? () => {} : undefined;
 
 export default function Proof() {
   return (
-    <Painter.Provider value={paint}>
+    <Handed.Provider value={handed}><Painter.Provider value={paint}>
       <ShowsPage value={page}>
-        <div id="proof">
+        <div id="proof" data-length={text.length > 0}>
           <div id="ChildHelper"><ChildHelper close={close} /></div>
           <div id="ChildLibrary"><ChildLibrary close={close} /></div>
           <div id="ClassMethod"><ClassMethod close={close} /></div>
@@ -92,8 +111,23 @@ export default function Proof() {
           <div id="State"><State close={close} /></div>
           <div id="StoreKept"><StoreKept /></div>
           <div id="Views"><Views close={close} /></div>
+          <div id="LocalMap"><LocalMap close={close} /></div>
+          <div id="ImportedViews"><ImportedViews close={close} /></div>
+          <div id="ImportedIcons"><ImportedIcons close={close} /></div>
+          <div id="ImportedFirst"><ImportedFirst close={close} /></div>
+          <div id="ImportedAll"><ImportedAll close={close} /></div>
+          <div id="StaticMethod"><StaticMethod close={close} /></div>
+          <div id="SplitHelper"><SplitHelper close={close} /></div>
+          <div id="SplitKeyed"><SplitKeyed close={close} /></div>
+          <div id="StaticCalls"><StaticCalls render={paintPlain} /></div>
+          <div id="MenuUser"><MenuUser /></div>
+          <div id="RouteUser"><RouteUser /></div>
+          <div id="SameView"><SameView render={VIEWS.list} /></div>
+          <div id="TwoRoutes"><TwoRoutes /></div>
+          <div id="TwoRoutesConstant"><TwoRoutesConstant /></div>
+          <div id="PlainComponent"><PlainComponent render={paintPlain} /></div>
         </div>
       </ShowsPage>
-    </Painter.Provider>
+    </Painter.Provider></Handed.Provider>
   );
 }
