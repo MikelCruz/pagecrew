@@ -39,21 +39,30 @@ function isMine(uid: number): boolean {
   return process.getuid === undefined || process.getuid() === uid;
 }
 
-function preparePrivateDir(dir: string): void {
+function prepareDir(dir: string, chosen: boolean): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   // mkdir leaves an existing folder as it was.
   const stats = statSync(dir);
   if (!isMine(stats.uid)) throw new Error(`${dir} belongs to another user`);
-  if ((stats.mode & 0o777) !== 0o700) chmodSync(dir, 0o700);
+
+  // Only pagecrew's own folder is closed. One that the user chose, or linked to, may
+  // have other uses: it stays as it is, and will do if nobody else can write in it.
+  // Entries are private files in any case.
+  if (!chosen && !lstatSync(dir).isSymbolicLink()) {
+    if ((stats.mode & 0o777) !== 0o700) chmodSync(dir, 0o700);
+  } else if (process.getuid !== undefined && (stats.mode & 0o022) !== 0) {
+    throw new Error(`${dir} is not safe for pagecrew: other users can write in it`);
+  }
 }
 
 /**
  * Announces a server to the hook and returns the function that withdraws it.
- * Throws if the entry cannot be written in a private folder.
+ * Throws if there is no safe folder to write in: callers must catch it and let Vite
+ * carry on without pagecrew.
  */
 export function register(e: ServerEntry): () => void {
   const dir = registryDir(process.env, homedir());
-  preparePrivateDir(dir);
+  prepareDir(dir, Boolean(process.env.PAGECREW_HOME));
 
   // One process can hold several servers, so the PID alone is not enough.
   const id = `${e.pid}-${randomBytes(8).toString("hex")}`;

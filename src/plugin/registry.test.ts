@@ -17,6 +17,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listServers, register, registryDir, type ServerEntry } from "./registry";
 
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, writeFileSync: vi.fn(fs.writeFileSync) };
+});
+
 let base: string;
 let dir: string;
 
@@ -71,11 +76,53 @@ describe("register", () => {
     expect(mode(join(dir, files[0]!))).toBe(0o600);
   });
 
-  it("closes an existing folder that is too open", () => {
-    mkdirSync(dir);
-    chmodSync(dir, 0o777);
+  it("never shows an entry before it is complete, nor leaves half of it", async () => {
+    const { writeFileSync: write } = await vi.importActual<typeof import("node:fs")>("node:fs");
+    let visible: string[] | undefined;
+    vi.mocked(writeFileSync).mockImplementationOnce((path, data, options) => {
+      write(path, String(data).slice(0, 10), options);
+      visible = readdirSync(dir).filter((name) => name.endsWith(".json"));
+      throw new Error("disk full");
+    });
+    expect(() => register(entry())).toThrow("disk full");
+    expect(visible).toEqual([]);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("closes its own default folder when it is too open", () => {
+    vi.stubEnv("PAGECREW_HOME", "");
+    vi.stubEnv("XDG_CACHE_HOME", base);
+    const own = join(base, "pagecrew");
+    mkdirSync(own);
+    chmodSync(own, 0o777);
     register(entry());
-    expect(mode(dir)).toBe(0o700);
+    expect(mode(own)).toBe(0o700);
+  });
+
+  it("does not change a folder that the default one links to", () => {
+    vi.stubEnv("PAGECREW_HOME", "");
+    vi.stubEnv("XDG_CACHE_HOME", base);
+    mkdirSync(dir);
+    chmodSync(dir, 0o755);
+    symlinkSync(dir, join(base, "pagecrew"));
+    register(entry());
+    expect(mode(dir)).toBe(0o755);
+  });
+
+  it.each([0o700, 0o750, 0o755])("uses a chosen folder with mode %o as it is", (chosen) => {
+    mkdirSync(dir);
+    chmodSync(dir, chosen);
+    register(entry());
+    expect(mode(dir)).toBe(chosen);
+    expect(mode(join(dir, readdirSync(dir)[0]!))).toBe(0o600);
+  });
+
+  it.each([0o770, 0o777, 0o1777])("refuses a chosen folder with mode %o, unchanged", (chosen) => {
+    mkdirSync(dir);
+    chmodSync(dir, chosen);
+    expect(() => register(entry())).toThrow(/other users can write/);
+    expect(statSync(dir).mode & 0o7777).toBe(chosen);
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it("refuses a folder that belongs to someone else", () => {

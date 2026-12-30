@@ -7,6 +7,8 @@ import type { HookEvent, HookKind, Tool } from "../shared/types";
 const HOST = "127.0.0.1";
 const MAX_BODY = 8192;
 const REQUEST_TIMEOUT_MS = 5_000;
+const MAX_CONNECTIONS = 64;
+const MIN_TOKEN_LENGTH = 32;
 
 const TOOLS: ReadonlySet<unknown> = new Set<Tool>(["Read", "Edit", "Write"]);
 const TOOL_KINDS: ReadonlySet<unknown> = new Set<HookKind>(["pre", "post", "fail"]);
@@ -74,19 +76,29 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** Listens for the hook and the demo command, on this machine only. */
+/**
+ * Listens for the hook and the demo command, on this machine only. Rejects if the
+ * token is too short to be a secret, or if it cannot listen.
+ */
 export async function startReceiver(opts: {
   token: string;
   onEvent(e: HookEvent): void;
   onDemo(): Promise<{ ok: boolean; message: string }>;
 }): Promise<{ port: number; close(): Promise<void> }> {
+  if (opts.token.length < MIN_TOKEN_LENGTH) throw new Error("The receiver token is too short");
   const expected = digest(opts.token);
 
   // Digests have equal lengths, which timingSafeEqual requires.
   const isAuthorised = (token: unknown) => typeof token === "string" && timingSafeEqual(digest(token), expected);
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const answer = (status: number) => void res.writeHead(status).end();
+    const answer = (status: number) => {
+      if (req.readableEnded) return void res.writeHead(status).end();
+      // Refused before reading it all. Closing now could reset the connection and lose
+      // the answer, so send it at once and end when the rest has been discarded.
+      res.writeHead(status, { "Content-Length": 0 }).flushHeaders();
+      req.on("end", () => res.end()).resume();
+    };
 
     // Browsers send Origin with every cross-site POST; the hook never does.
     if (req.headers.origin !== undefined) return answer(403);
@@ -108,7 +120,9 @@ export async function startReceiver(opts: {
 
     const event = parseEvent(parseJson(body));
     if (!event) return answer(400);
-    opts.onEvent(event);
+    // Synchronous by contract, but TypeScript lets an async function through: without
+    // the await, its rejection would end the Vite process.
+    await opts.onEvent(event);
     answer(204);
   }
 
@@ -122,6 +136,9 @@ export async function startReceiver(opts: {
       });
     },
   );
+
+  // Keeps other local processes from using up the file descriptors of Vite.
+  server.maxConnections = MAX_CONNECTIONS;
 
   await new Promise<void>((resolve, reject) => {
     // Stays attached: an unhandled "error" event would end the Vite process.

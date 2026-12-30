@@ -1,9 +1,28 @@
-import { request, type OutgoingHttpHeaders } from "node:http";
-import { connect } from "node:net";
+import { request, type OutgoingHttpHeaders, type ServerOptions } from "node:http";
+import { connect, Server, type AddressInfo, type Socket } from "node:net";
 import { networkInterfaces } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HookEvent } from "../shared/types";
 import { parseEvent, startReceiver } from "./receiver";
+
+// Divides the time limits the receiver asks for, so that they can be tested quickly.
+const clock = vi.hoisted(() => ({ speed: 1 }));
+vi.mock("node:http", async (importOriginal) => {
+  const http = await importOriginal<typeof import("node:http")>();
+  const faster = (ms?: number) => ms && ms / clock.speed;
+  return {
+    ...http,
+    createServer: (options: ServerOptions, listener: Parameters<typeof http.createServer>[1]) =>
+      http.createServer(
+        {
+          ...options,
+          requestTimeout: faster(options.requestTimeout),
+          connectionsCheckingInterval: faster(options.connectionsCheckingInterval),
+        },
+        listener,
+      ),
+  };
+});
 
 const TOKEN = "a".repeat(64);
 const event: HookEvent = {
@@ -139,6 +158,26 @@ describe("POST /event", () => {
     expect(answer).toMatch(/^HTTP\/1\.1 401 /);
   });
 
+  it.each([
+    [401, ""],
+    [413, `x-pagecrew-token: ${TOKEN}\r\n`],
+  ])("answers %i at once, but takes the whole body before closing", async (code, headers) => {
+    // Closing with unread data resets the connection, and the client may lose the answer.
+    const socket = connect(receiver.port, "127.0.0.1");
+    let received = "";
+    let ended = false;
+    socket.on("data", (chunk) => (received += chunk));
+    socket.on("end", () => (ended = true));
+    socket.on("error", () => {});
+    socket.write(`POST /event HTTP/1.1\r\nHost: x\r\nConnection: close\r\n${headers}Content-Length: 9000\r\n\r\n`);
+    await vi.waitFor(() => expect(received).toMatch(/\r\n\r\n$/));
+    expect(received.slice(9, 12)).toBe(String(code));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ended).toBe(false);
+    socket.write("x".repeat(9000));
+    await vi.waitFor(() => expect(ended).toBe(true));
+  });
+
   it.each([false, true])("limits the body to 8192 bytes (chunked: %s)", async (chunked) => {
     const padded = (size: number) => valid + " ".repeat(size - Buffer.byteLength(valid));
     expect(await status({ body: padded(8192), chunked })).toBe(204);
@@ -159,6 +198,14 @@ describe("POST /event", () => {
   it("answers 500 when the handler throws, and keeps working", async () => {
     onEvent.mockImplementationOnce(() => {
       throw new Error("/private/path");
+    });
+    expect(await send({ body: valid })).toEqual({ status: 500, body: "" });
+    expect(await status({ body: valid })).toBe(204);
+  });
+
+  it("answers 500 when the handler turns out to be async and rejects", async () => {
+    onEvent.mockImplementationOnce(async () => {
+      throw new Error("late");
     });
     expect(await send({ body: valid })).toEqual({ status: 500, body: "" });
     expect(await status({ body: valid })).toBe(204);
@@ -214,6 +261,59 @@ describe("network", () => {
       socket.on("error", () => done(true));
       socket.on("timeout", () => done(true));
     });
+
+  it("binds to 127.0.0.1", async () => {
+    const listen = vi.spyOn(Server.prototype, "listen");
+    const other = await startReceiver({ token: TOKEN, onEvent, onDemo });
+    const server = listen.mock.contexts[0] as Server;
+    listen.mockRestore();
+    expect((server.address() as AddressInfo).address).toBe("127.0.0.1");
+    await other.close();
+  });
+
+  it("cuts requests that never finish", async () => {
+    await receiver.close();
+    clock.speed = 50;
+    try {
+      receiver = await startReceiver({ token: TOKEN, onEvent, onDemo });
+    } finally {
+      clock.speed = 1;
+    }
+    const head = "POST /event HTTP/1.1\r\nHost: x\r\nContent-Length: 500\r\n";
+    const never = /$^/;
+    const answers = await Promise.all([
+      raw("POST /ev", never),
+      raw(`${head}x-pagecrew-token: ${TOKEN}\r\n\r\n{`, never),
+      raw(`${head}\r\n{`, never),
+    ]);
+    expect(answers.map((answer) => answer.slice(9, 12))).toEqual(["408", "408", "401"]);
+    expect(onEvent).not.toHaveBeenCalled();
+  }, 2000);
+
+  it("limits open connections, and recovers when they close", async () => {
+    const sockets: Socket[] = [];
+    const open = () =>
+      new Promise<Socket>((resolve, reject) => {
+        const socket = connect(receiver.port, "127.0.0.1", () => resolve(socket));
+        socket.on("error", reject);
+        sockets.push(socket);
+      });
+    try {
+      for (let i = 0; i < 64; i++) await open();
+      const extra = await open();
+      extra.on("error", () => {});
+      await new Promise<void>((resolve) => extra.on("close", () => resolve()).resume());
+    } finally {
+      for (const socket of sockets) socket.destroy();
+    }
+    await vi.waitFor(async () => expect(await status({ body: valid })).toBe(204));
+  }, 2000);
+
+  it.each(["", "a".repeat(31)])("refuses to start with the weak token %j", async (token) => {
+    const starting = startReceiver({ token, onEvent, onDemo });
+    starting.then((started) => started.close(), () => {});
+    await expect(starting).rejects.toThrow(/token/);
+  });
 
   it("listens on 127.0.0.1 only", async () => {
     expect(await refused("127.0.0.1")).toBe(false);
