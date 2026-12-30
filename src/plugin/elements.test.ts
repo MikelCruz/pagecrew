@@ -1,8 +1,9 @@
 import { parseAst } from "vite";
 import { describe, expect, it } from "vitest";
-import { hidesCreateElement, redirectCreateElement } from "./elements";
+import { fingerprint, sitesIn } from "../shared/definitions";
+import { functionsIn, hidesCreateElement, redirectCreateElement } from "./elements";
 
-const redirect = (code: string) => redirectCreateElement(code, "/app/A.jsx", (source) => parseAst(source));
+const redirect = (code: string) => redirectCreateElement(code, "/app/A.jsx", (source) => parseAst(source))?.code;
 
 /** The rewritten part, without what is added at the end. */
 const body = (code: string) => redirect(code)?.split("\n").slice(0, code.split("\n").length);
@@ -100,5 +101,55 @@ describe("hidesCreateElement()", () => {
     ["an import", 'import { createElement as h } from "react";'],
   ])("is not fooled by %s", (_name, code) => {
     expect(hides(code)).toBe(false);
+  });
+});
+
+describe("functionsIn()", () => {
+  const parse = (source: string) => parseAst(source);
+  const print = (value: unknown) => fingerprint(String(value));
+
+  it("knows every kind of component by its running code", () => {
+    const code = [
+      "export default () => 1;",
+      "function Named() { return 'ñ 🎉'; }",
+      "const memoed = wrap(function Inner() { return 2; });",
+      "const build = () => function Built() { return 3; };",
+      "class Panel { render() { return 4; } }",
+      "const Late = class { render() { return 5; } };",
+      "const wrap = (value) => value;",
+    ];
+    const known = functionsIn(code.join("\n"), parse);
+    const run = (source: string): unknown => new Function("wrap", `return ${source}`)((value: unknown) => value);
+
+    expect(known).toHaveProperty([print(run("() => 1"))]);
+    expect(known).toHaveProperty([print(run("function Named() { return 'ñ 🎉'; }"))]);
+    expect(known).toHaveProperty([print(run("wrap(function Inner() { return 2; })"))]);
+    expect(known).toHaveProperty([print((run("() => function Built() { return 3; }") as () => unknown)())]);
+    expect(known).toHaveProperty([print(run("class Panel { render() { return 4; } }"))]);
+    expect(known).toHaveProperty([print(run("class { render() { return 5; } }"))]);
+    expect(known).not.toHaveProperty([print(() => "elsewhere")]);
+  });
+
+  it("does not depend on what Vite replaces later", () => {
+    expect(print('() => import("./a.jsx")')).toBe(print('() => import("/src/a.jsx?t=1")'));
+    expect(print("() => process.env.NODE_ENV")).toBe(print('() => "development"'));
+    expect(print("() => a(this, 'b'); // c")).toBe(print('() =>\n  a(void 0, "b")'));
+    expect(print("() => 1")).not.toBe(print("() => 2"));
+  });
+
+  it("tells which function holds every createElement call", () => {
+    const holders = (code: string) => {
+      const redirected = redirectCreateElement(code, "/app/A.jsx", parse)!;
+      return Object.values(functionsIn(redirected.code.slice(0, code.length), parse, redirected.calls));
+    };
+    const start = 'import React, { createElement as h } from "react";\n';
+    expect(holders(`${start}const A = () => [h("p"), React.createElement("b")]; const B = () => 1;`)).toEqual([true, false]);
+    expect(holders(`${start}const A = () => h("p"); const B = (x) => h(x);`)).toEqual([false, false]);
+    expect(holders(`${start}const A = () => h("p"); h("i");`)).toEqual([false]);
+  });
+
+  it("finds the elements written in a function", () => {
+    const code = '() => jsxDEV("p", {}, void 0, false, { fileName: _f, lineNumber: 3, columnNumber: 12 }, this)';
+    expect([...sitesIn(code)]).toEqual(["3:12"]);
   });
 });

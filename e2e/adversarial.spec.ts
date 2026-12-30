@@ -189,3 +189,72 @@ test(`a file loses its frame only while it destructures createElement (${combo})
   expect(await hasMarker(page)).toBe(true);
   expect(await got()).toHaveLength(1);
 });
+
+test(`a component can be added and renamed in a hot update (${combo})`, async ({ page }) => {
+  await warmUp(page, server, [FUNCTIONS]);
+  const [file, part, target] = ["GetsClose.jsx", "parts.jsx", "#GetsClose > p"];
+  const right = async () => (await compare(page, `adversarial/functions/${file}`, [[target]])).right;
+  expect(await right()).toBe(1);
+
+  // The component moves down and into another one, which takes its name.
+  const added = {
+    from: "export const Plain = ({ act }) => <p onClick={act}>Plain</p>;",
+    to: "const Renamed = ({ act }) => (\n  <p onClick={act}>Renamed</p>\n);\nexport const Plain = ({ act }) => <Renamed act={act} />;",
+    shows: { selector: target, text: "Renamed" },
+  };
+  expect(await withHotEdit(page, root, `adversarial/functions/${part}`, added, right)).toBe(1);
+  await expect(page.locator(target)).toHaveText("Plain");
+  expect(await hasMarker(page)).toBe(true);
+  expect(await right()).toBe(1);
+
+  // The same for one with no name.
+  const anonymous = {
+    from: "<p onClick={act}>Anonymous</p>",
+    to: "(\n  <p onClick={act}>Moved</p>\n)",
+    shows: { selector: "#ToAnonymous > p", text: "Moved" },
+  };
+  const nameless = async () => (await compare(page, "adversarial/functions/ToAnonymous.jsx", [["#ToAnonymous > p"]])).right;
+  expect(await withHotEdit(page, root, "adversarial/functions/anonymous.jsx", anonymous, nameless)).toBe(1);
+});
+
+test(`large lists take little time (${combo})`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const shapes = [
+    { shape: "RowsPlain", file: "RowsPlain", count: 3000 },
+    { shape: "RowsMemo", file: "RowsMemo", count: 3000 },
+    { shape: "RowsLibrary", file: "RowsLibrary", count: 3000 },
+    { shape: "RowsGiven", file: "RowsGiven", count: 1 },
+    { shape: "RowsGivenLibrary", file: "RowsGivenLibrary", count: 3000 },
+    { shape: "RowsGivenMemo", file: "RowsGiven", count: 1 },
+    // Each row would need its own search of all the data, which goes past the limit.
+    { shape: "RowsShared", file: "SharedRow", count: 0 },
+  ];
+  const measure = (file: string) =>
+    page.evaluate(
+      async ({ file, clientUrl }) => {
+        const { resolveFile } = await import(clientUrl);
+        const times: number[] = [];
+        let count = 0;
+        for (let turn = 0; turn < 5; turn += 1) {
+          const start = performance.now();
+          count = resolveFile(file).flat().length;
+          times.push(performance.now() - start);
+        }
+        return { count, first: times[0], median: times.sort((a, b) => a - b)[2] };
+      },
+      { file: `adversarial/functions/${file}.jsx`, clientUrl: CLIENT_URL },
+    );
+
+  const slow: string[] = [];
+  for (const { shape, file, count } of shapes) {
+    await warmUp(page, server, [`${FUNCTIONS}?rows=${shape}`]);
+    for (const updates of ["0", "1"]) {
+      if (updates === "1") await page.locator("#update").click();
+      await expect(page.locator("#rows")).toHaveAttribute("data-updates", updates);
+      const result = await measure(file);
+      console.log(`${shape}, ${updates} updates: ${result.count} elements, median ${result.median.toFixed(1)} ms, first ${result.first.toFixed(1)} ms`);
+      if (result.count !== count || result.median >= 50) slow.push(`${shape} after ${updates} updates: ${JSON.stringify(result)}`);
+    }
+  }
+  expect(slow).toEqual([]);
+});

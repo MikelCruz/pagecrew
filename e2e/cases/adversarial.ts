@@ -112,7 +112,8 @@ const functions: Pick<AdversarialCase, "name" | "file" | "expected" | "open">[] 
   { name: "render function that returns text", file: "RendersText.jsx", expected: [] },
   { name: "render function with createElement in a .js file", file: "RendersPlain.jsx", expected: [] },
   { name: "createElement function of a .js file, called", file: "CallsPlain.jsx", expected: [] },
-  { name: "createElement function of a .js file, called by a library", file: "RendersPlainInLibrary.jsx", expected: [] },
+  // Neither the element nor those the library makes have a known origin, so they look the same.
+  { name: "createElement function of a .js file, called by a library", file: "RendersPlainInLibrary.jsx", expected: [], open: true },
   { name: "render function of a third file, called by a library", file: "RendersInLibrary.jsx", expected: [] },
   { name: "render function written next to who calls it", file: "RendersHeadless.jsx", expected: [] },
   { name: "keyed render function written next to who calls it", file: "RendersKeyed.jsx", expected: [] },

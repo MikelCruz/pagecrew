@@ -1,3 +1,4 @@
+import { fingerprint } from "../shared/definitions";
 import { ORIGIN_IMPORT } from "./origin";
 
 /** What this needs from the ESTree nodes that Rollup and Rolldown return. */
@@ -123,6 +124,31 @@ export function hidesCreateElement(code: string, parse: (code: string) => unknow
 }
 
 /**
+ * Fingerprints of the functions and classes of a file, each with whether it holds all these
+ * calls. Works on the code the browser will get.
+ */
+export function functionsIn(
+  code: string,
+  parse: (code: string) => unknown,
+  calls: number[] = [],
+): Record<string, boolean> {
+  const functions: Record<string, boolean> = {};
+  visit(parse(code) as Node, ({ type, start, end }) => {
+    if (!/^(Function|ArrowFunction|Class)(Declaration|Expression)$/.test(type)) return;
+    const print = fingerprint(code.slice(start, end));
+    const holdsCalls = calls.length > 0 && calls.every((call) => start <= call && call < end);
+    functions[print] = holdsCalls && functions[print] !== false; // Two equal functions prove nothing.
+  });
+  return functions;
+}
+
+export interface Redirected {
+  code: string;
+  /** Where the file uses `createElement`. */
+  calls: number[];
+}
+
+/**
  * Makes `createElement` note the file it is called from. Compilers use it instead of the JSX
  * runtime when a key comes after a spread. Works on compiled code and returns undefined when
  * there is nothing to change. Every remaining character keeps its line and column, so the
@@ -132,7 +158,7 @@ export function redirectCreateElement(
   code: string,
   file: string,
   parse: (code: string) => unknown,
-): string | undefined {
+): Redirected | undefined {
   if (!code.includes("createElement")) return;
   const program = parse(code) as Node;
 
@@ -143,6 +169,7 @@ export function redirectCreateElement(
   };
 
   const names: string[] = [];
+  const calls: number[] = [];
   const reacts = new Set<string>();
   for (const node of program.body as Node[]) {
     if (!importsReact(node)) continue;
@@ -179,20 +206,27 @@ export function redirectCreateElement(
     if (object.type !== "Identifier" || !reacts.has(object.name as string)) continue;
     if ((read.property as Node).name !== "createElement") continue;
     replace(read.start, read.end, CREATE);
+    calls.push(read.start);
     members = true;
   }
   if (members) names.push(CREATE);
   if (names.length === 0) return;
 
+  for (const statement of program.body as Node[]) {
+    if (importsReact(statement)) continue;
+    visit(statement, (node) => {
+      if (node.type === "Identifier" && names.includes(node.name as string)) calls.push(node.start);
+    });
+  }
+
   // Imports and functions are hoisted, so the end of the file is early enough.
   const wrappers = names.map(
     (name) => `function ${name}() { return _pagecrewIn(${JSON.stringify(file)}, _pagecrewRaw, arguments); }`,
   );
-  return [
-    output,
+  const added = [
     `import { createElement as _pagecrewRaw } from "react";`,
     `import { createElementIn as _pagecrewIn } from ${JSON.stringify(ORIGIN_IMPORT)};`,
     ...wrappers,
-    "",
-  ].join("\n");
+  ];
+  return { code: [output, ...added, ""].join("\n"), calls };
 }

@@ -1,7 +1,7 @@
 import { memoSuspects } from "../shared/memos";
 import { type OriginStore, sameOwner, STORE_KEY } from "../shared/origin";
 import { COMPONENTS, ELEMENTS, type Fiber, HOSTS, isHidden, MEMO, PROVIDER, SIMPLE_MEMO } from "./fiber";
-import { findPainted, type Painted } from "./painted";
+import { findPainted, type Painted, Received } from "./painted";
 
 /** The elements of one appearance of a file on the page. */
 export type Group = Element[];
@@ -155,6 +155,7 @@ function group(matches: Match[]): Group[] {
 function resolveAbsolute(store: OriginStore, file: string): Group[] {
   if (store.hidden.has(file)) return [];
   const matches: Match[] = [];
+  const received = new Received();
   const lost: Visit[] = [];
   /** What is below a match, where only the content its component received is left to search. */
   const covered = new Map<Visit, Match>();
@@ -166,7 +167,7 @@ function resolveAbsolute(store: OriginStore, file: string): Group[] {
       return !HOSTS.has(fiber.tag);
     }
     if (origin === file && fiber.tag !== PROVIDER) {
-      const found: Match = { ...visited, painted: findPainted(store, fiber, file) };
+      const found: Match = { ...visited, painted: findPainted(store, fiber, file, received) };
       matches.push(found);
       covered.set(visited, found);
       return found.painted !== undefined && found.painted.received.size > 0;

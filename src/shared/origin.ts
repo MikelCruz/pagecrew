@@ -28,6 +28,13 @@ export interface OriginStore {
   memos: WeakMap<object, Map<string, object[] | "many">>;
   /** Props of each element, to the props of the component that created it. */
   received: WeakMap<object, object>;
+  /** Props of each element, to where it is in its file. Those made with createElement have none. */
+  sites: WeakMap<object, string>;
+  /**
+   * Fingerprint of each function, to the files that define it. The value says whether it holds
+   * every createElement call of the file.
+   */
+  definitions: Map<string, Map<string, boolean>>;
   /** Files whose current version may create elements this cannot see. */
   hidden: Set<string>;
   /** Grows with every element, so the client knows when to look for new roots. */

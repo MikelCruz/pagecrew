@@ -1,6 +1,7 @@
 // Runs in the app instead of `react/jsx-dev-runtime`: creates the same elements and notes,
 // outside of them, which file each one comes from.
 import { Fragment, jsxDEV as createJsx } from "react/jsx-dev-runtime";
+import { siteOf } from "../shared/definitions";
 import { rememberMemo } from "../shared/memos";
 import { type OriginStore, type Owner, STORE_KEY } from "../shared/origin";
 
@@ -28,6 +29,8 @@ const store = ((globalThis as Record<symbol, unknown>)[STORE_KEY] ??= {
   owners: new WeakMap(),
   memos: new WeakMap(),
   received: new WeakMap(),
+  sites: new WeakMap(),
+  definitions: new Map(),
   hidden: new Set(),
   count: 0,
 } satisfies OriginStore) as OriginStore;
@@ -75,7 +78,10 @@ export const jsxDEV: typeof createJsx = (type, props, key, isStatic, source, sel
   const element = createJsx(type, props, key, isStatic, source, self);
   store.count += 1;
   try {
-    if (source?.fileName) note(element, source.fileName);
+    if (source?.fileName) {
+      note(element, source.fileName);
+      store.sites.set(element.props, siteOf(source.lineNumber, source.columnNumber));
+    }
   } catch {
     // Losing an origin only costs a frame. It must never break the app.
   }
@@ -99,8 +105,16 @@ export function createElementIn(
   return element;
 }
 
-/** Called by each version of a file that hides `createElement`, or that did in the past. */
-export function setHidden(file: string, hidden: boolean): void {
+/**
+ * Called by every version of an app file with the fingerprints of its functions. Those of older
+ * versions are kept: a component may still be on the page with them.
+ */
+export function defineFile(file: string, functions: Record<string, boolean>, hidden: boolean): void {
+  for (const [print, holdsCalls] of Object.entries(functions)) {
+    const files = store.definitions.get(print);
+    if (files) files.set(file, holdsCalls);
+    else store.definitions.set(print, new Map([[file, holdsCalls]]));
+  }
   if (hidden) store.hidden.add(file);
   else store.hidden.delete(file);
 }

@@ -5,7 +5,7 @@ declare module "react/jsx-dev-runtime" {
     props: object,
     key: unknown,
     isStatic: boolean,
-    source: { fileName?: string } | undefined,
+    source: { fileName?: string; lineNumber?: number; columnNumber?: number } | undefined,
     self: unknown,
   ): import("./index").ReactElement;
 }

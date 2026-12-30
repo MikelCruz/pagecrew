@@ -54,25 +54,35 @@ describe("JSX runtime", () => {
   });
 });
 
-describe("createElement", () => {
+describe("app files", () => {
   const code = 'import { createElement } from "react";\ncreateElement("p");\n';
-  const transform = (id: string, ssr = false) => {
+  const transform = (id: string, ssr = false, source = code) => {
     const plugin = pagecrew()[1].transform as unknown as (
       this: { parse: typeof parseAst },
       code: string,
       id: string,
       options: { ssr: boolean },
     ) => { code: string; map: null } | undefined;
-    return plugin.call({ parse: parseAst }, code, id, { ssr });
+    return plugin.call({ parse: parseAst }, source, id, { ssr });
   };
 
-  it("is redirected in browser components, and the source map is kept", () => {
+  it("say what they define, after their own code", () => {
+    const source = 'export const A = () => null;';
+    const output = transform("/app/src/A.jsx", false, source)!.code;
+    expect(output.startsWith(`${source}\n`)).toBe(true);
+    expect(output).toMatch(/_pagecrewDefine\("\/app\/src\/A.jsx", \{"[\w.]+":false\}, false\);/);
+    parseAst(output);
+    const hides = 'import React from "react";\nconst { createElement } = React;';
+    expect(transform("/app/src/A.jsx", false, hides)!.code).toContain("{}, true);");
+  });
+
+  it("have createElement redirected in browser components, and the source map is kept", () => {
     expect(transform("/app/src/App.jsx")?.code).toContain('_pagecrewIn("/app/src/App.jsx"');
     expect(transform("/app/src/App.tsx?t=1")?.code).toContain('_pagecrewIn("/app/src/App.tsx"');
     expect(transform("/app/src/App.jsx")?.map).toBeNull();
   });
 
-  it("is left alone in server code, other files and packages", () => {
+  it("are left alone in server code, other files and packages", () => {
     expect(transform("/app/src/App.jsx", true)).toBeUndefined();
     expect(transform("/app/src/app.js")).toBeUndefined();
     expect(transform("/app/node_modules/lib/Button.jsx")).toBeUndefined();

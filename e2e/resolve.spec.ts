@@ -113,12 +113,15 @@ test(`source files resolve to their elements (${combo})`, async ({ browser }) =>
 });
 
 const PAGES = [
-  { name: "example app", path: "", root: "root", ready: "#visit", module: "src/App.jsx" },
+  { name: "example app", path: "", root: "root", ready: "#visit", module: "src/App.jsx", redirected: false },
   // Keyed spreads, createElement and React warnings.
-  { name: "shapes", path: "adversarial/shapes/index.html", root: "app", ready: "#gains > p", module: "adversarial/shapes/picker.jsx" },
+  { name: "shapes", path: "adversarial/shapes/index.html", root: "app", ready: "#gains > p", module: "adversarial/shapes/picker.jsx", redirected: true },
+  // A file that hides createElement, and one full of components.
+  { name: "decisions", path: "adversarial/decisions/index.html", root: "app", ready: "#effect > p", module: "adversarial/decisions/hiddenInside.jsx", redirected: false },
+  { name: "functions", path: "adversarial/functions/index.html", root: "app", ready: "#functions", module: "adversarial/functions/parts.jsx", redirected: true },
 ];
 
-for (const { name, path, root: rootId, ready, module } of PAGES) {
+for (const { name, path, root: rootId, ready, module, redirected } of PAGES) {
   test(`HTML, console and source maps are the same with and without the plugin: ${name} (${combo})`, async ({ browser }) => {
     test.setTimeout(120_000);
 
@@ -143,6 +146,7 @@ for (const { name, path, root: rootId, ready, module } of PAGES) {
           active: await page.evaluate(() => Symbol.for("pagecrew.origin") in globalThis),
           messages,
           redirected: served.includes("_pagecrewIn"),
+          defined: served.includes("_pagecrewDefine"),
           mappings: map.mappings as string,
         };
       } finally {
@@ -155,7 +159,8 @@ for (const { name, path, root: rootId, ready, module } of PAGES) {
     const without = await render(false);
 
     expect([withPlugin.active, without.active]).toEqual([true, false]);
-    expect([withPlugin.redirected, without.redirected]).toEqual([name === "shapes", false]);
+    expect([withPlugin.redirected, without.redirected]).toEqual([redirected, false]);
+    expect([withPlugin.defined, without.defined]).toEqual([true, false]);
     expect(without.html?.length).toBeGreaterThan(500);
     expect(withPlugin.html).toBe(without.html);
     expect(withPlugin.messages).toEqual(without.messages);
