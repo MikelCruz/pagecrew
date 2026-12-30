@@ -52,8 +52,12 @@ import SameView from "./SameView.jsx";
 import TwoRoutes from "./TwoRoutes.jsx";
 import TwoRoutesConstant from "./TwoRoutesConstant.jsx";
 import PlainComponent from "./PlainComponent.jsx";
+import LiteralKey from "./LiteralKey.jsx";
+import OtherEntry from "./OtherEntry.jsx";
+import OtherPicked from "./OtherPicked.jsx";
+import SplitUser from "./SplitUser.jsx";
 import { Column } from "./Column.jsx";
-import { ROUTES, VIEWS } from "./maps.jsx";
+import { ICONS, ROUTES, VIEWS } from "./maps.jsx";
 import { page, paint } from "./painter.jsx";
 import { Handed, keep, Painter, ShowsPage } from "./parts.jsx";
 import { paintPlain } from "./plain.js";
@@ -64,7 +68,7 @@ import text from "./parts.jsx?raw";
 
 keep(paint);
 store.set(paint);
-const handed = { page: ROUTES[0].element, constant: shared, make: (label) => sharedRow(label) };
+const handed = { icon: ICONS.user, view: VIEWS.grid, page: ROUTES[0].element, constant: shared, make: (label) => sharedRow(label) };
 const close = location.search === "?close" ? () => {} : undefined;
 
 export default function Proof() {
@@ -126,6 +130,10 @@ export default function Proof() {
           <div id="TwoRoutes"><TwoRoutes /></div>
           <div id="TwoRoutesConstant"><TwoRoutesConstant /></div>
           <div id="PlainComponent"><PlainComponent render={paintPlain} /></div>
+          <div id="LiteralKey"><LiteralKey close={close} /></div>
+          <div id="OtherEntry"><OtherEntry /></div>
+          <div id="OtherPicked"><OtherPicked /></div>
+          <div id="SplitUser"><SplitUser close={close} /></div>
         </div>
       </ShowsPage>
     </Painter.Provider></Handed.Provider>

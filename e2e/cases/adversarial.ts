@@ -160,6 +160,9 @@ const proof: Pick<AdversarialCase, "name" | "file" | "expected" | "open">[] = [
   { name: "component is a static method", file: "StaticMethod.jsx", expected: [["#StaticMethod > p"]] },
   { name: "file is asked for with a query, imported helper", file: "SplitHelper.jsx", expected: [["#SplitHelper > p"]] },
   { name: "file is asked for with a query, keyed after a spread", file: "split.jsx", expected: [["#SplitKeyed > p"]] },
+  { name: "element is under a literal key of an imported map", file: "LiteralKey.jsx", expected: [["#LiteralKey > p"]] },
+  { name: "plain JSX in a file asked for with a query, that file", file: "splitPage.jsx", expected: [["#SplitUser > ul"]] },
+  { name: "plain JSX in a file asked for with a query, file that uses it", file: "SplitUser.jsx", expected: [["#SplitUser > ul"]] },
 ];
 
 /** The same, without a function that means nothing: these are about the ones that do. */
@@ -180,6 +183,9 @@ const unproven: typeof proof = [
   { name: "menu made from the same list as the page", file: "MenuUser.jsx", expected: [["#MenuUser > nav"]] },
   { name: "text from the same list as the page", file: "RouteUser.jsx", expected: [["#RouteUser > nav"]] },
   { name: "function that is also in an imported map", file: "SameView.jsx", expected: [] },
+  { name: "another entry of a map that the component reads by a literal key", file: "OtherEntry.jsx", expected: [["#OtherEntry > h2"]] },
+  // Only running the code would tell which entry it picks, so all of them count as its own.
+  { name: "another entry of a map that the component picks from", file: "OtherPicked.jsx", expected: [], open: true },
   // The proof says what a component could make, not what it did. The same through a module or a component used as a value.
   { name: "function from a context that the component also imports", file: "TwoRoutes.jsx", expected: [], open: true },
   // The same, with an element.

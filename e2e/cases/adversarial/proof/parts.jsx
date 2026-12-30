@@ -143,3 +143,18 @@ export const ConstantOr = ({ empty }) =>
       <HandedConstant />
     </>
   );
+
+export const LiteralIcon = () => ICONS["home"];
+/** Shows an entry of a map in one branch, and receives another one in the other. */
+const HandedIcon = () => useContext(Handed).icon;
+export const EmptyOr = ({ empty }) =>
+  empty ? (
+    ICONS["home"]
+  ) : (
+    <>
+      <h2>Layout</h2>
+      <HandedIcon />
+    </>
+  );
+/** The one it is handed is also in the map it picks from. */
+export const ViewHanded = ({ kind }) => (useContext(Handed).view ?? IMPORTED_VIEWS[kind])();

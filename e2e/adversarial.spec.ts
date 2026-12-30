@@ -100,6 +100,8 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
     await expect(page.locator("#proof")).toBeVisible();
     await judge(state);
   }
+  const files: string[] = await page.evaluate(async (clientUrl) => (await import(clientUrl)).listRenderedFiles(), CLIENT_URL);
+  const ofPage = files.filter((file) => file.includes("splitPage"));
 
   const count = (outcome: string) => verdicts.filter((verdict) => verdict.outcome === outcome).length;
   const summary = {
@@ -111,6 +113,7 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
   save({ ...provenance(combo, root), summary, messages, cases: verdicts });
 
   expect(verdicts).toHaveLength(adversarialCases.length);
+  expect(ofPage).toEqual(["adversarial/proof/splitPage.jsx"]);
   expect(messages).toEqual([]);
   const names = (list: AdversarialCase[]) => list.map(({ name }) => name);
   expect(names(verdicts.filter(({ outcome }) => outcome === "wrong"))).toEqual(names(verdicts.filter(({ open }) => open)));
