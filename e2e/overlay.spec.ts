@@ -782,8 +782,21 @@ test(`a drawer over one copy leaves the frame to another (${combo})`, async ({ b
 
 test(`content that cannot be hit keeps its frame (${combo})`, async ({ browser }) => {
   const tab = await openTab(browser);
-  await tab.page.addStyleTag({ content: ".step{pointer-events:none}" });
   await show(tab.page, ".step");
+  // Painted over something that can be hit, which a click would reach instead.
+  await cover(tab.page);
+  await tab.page.addStyleTag({ content: ".step{position:relative;z-index:1000;pointer-events:none}" });
+  await hook("PreToolUse");
+  await expect(frame(tab.page)).toBeVisible();
+  await tab.page.waitForTimeout(300);
+  await expect(frame(tab.page)).toBeVisible();
+});
+
+test(`points that fall through a gap to what is around are not a cover (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  // Only a strip at the left can be hit, so every point tried reaches the list around.
+  await tab.page.addStyleTag({ content: ".step{clip-path:inset(0 95% 0 0)}" });
   await hook("PreToolUse");
   await expect(frame(tab.page)).toBeVisible();
   await tab.page.waitForTimeout(300);
