@@ -33,7 +33,7 @@ export const STYLES = `
 .frame[data-kind="edit"] .ring{border:2px solid var(--c);box-shadow:0 0 0 1px ${INK},inset 0 0 0 1px ${INK}}
 .frame[data-kind="copy"] .ring{border:1px dashed var(--c);outline:1px dashed ${INK}80;outline-offset:0;opacity:.75}
 .ring i{display:none;position:absolute;width:7px;height:7px;background:var(--c);border:1px solid ${INK}}
-.frame[data-kind="edit"] i{display:block}
+.frame[data-kind="edit"]:not(.outer) i{display:block}
 i:nth-of-type(1){left:-5px;top:-5px}i:nth-of-type(2){right:-5px;top:-5px}
 i:nth-of-type(3){left:-5px;bottom:-5px}i:nth-of-type(4){right:-5px;bottom:-5px}
 .label,.tag{font:600 11px/15px ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:${INK};background:var(--c);border:1px solid ${INK};border-radius:4px;padding:1px 6px;white-space:nowrap;width:max-content}

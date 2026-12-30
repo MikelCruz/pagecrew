@@ -12,6 +12,8 @@ const READ_FADE_MS = 300;
 const EDIT_MS = 2000;
 const EXIT_MS = 260;
 const MAX_COPIES = 12;
+/** Between the frames of agents on the same component. */
+const RING_GAP = 6;
 /** The server holds a change for 700 ms at most, part of them gone when the event arrives. */
 const EDIT_FLIGHT_MS = 500;
 /** Moving to the edge or the side and back, when the component scrolls or goes away. */
@@ -539,16 +541,25 @@ export function createOverlay({
       return { box, shown, framed, copies };
     });
 
+    // Frames of several agents on the same spot sit around each other.
+    const same = (a: Box, b: Box) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+    const rings = boxes.map(({ shown, framed }, i) => {
+      const others = boxes.map((other, j) => ({ j, on: framed && other.framed && same(other.shown!, shown!) })).filter(({ on }) => on);
+      return { inner: others.filter(({ j }) => j < i).length, spread: RING_GAP * Math.max(0, others.length - 1) };
+    });
+    /** A box with every frame around it: names go outside of all of them. */
+    const around = (box: Box, by: number) => ({ x: box.x - by, y: box.y - by, w: box.w + 2 * by, h: box.h + 2 * by });
+
     const taken: Box[] = [];
     const labels = list.map((agent, i) => {
       const { shown, framed } = boxes[i];
-      return framed ? labelSpot(agent.labelSize, shown!, taken, view) : null;
+      return framed ? labelSpot(agent.labelSize, around(shown!, rings[i].spread), taken, view) : null;
     });
     const targets = list.map((agent, i) => {
       const { box, shown } = boxes[i];
       if (box && !isInView(box, view.w, view.h)) return atEdge(agent, box, taken, view);
       const part = shown && intersect(shown, view);
-      return part ? onComponent(agent, part, taken, view) : atSide(agent, taken, view);
+      return part ? onComponent(agent, around(part, rings[i].spread), taken, view) : atSide(agent, taken, view);
     });
 
     list.forEach((agent, i) => {
@@ -606,14 +617,13 @@ export function createOverlay({
       const end = frameEnd(agent);
       const fade = agent.view.action === "read" ? clamp((end - now) / READ_FADE_MS, 0, 1) : 1;
       const visible = framed && open > 0 && target.place === "component";
-      // Frames of several agents on the same spot sit around each other.
-      const around = boxes.slice(0, i).filter((other) => other.framed && other.shown!.x === shown?.x && other.shown!.y === shown.y).length;
       agent.frame.root.hidden = !visible;
       agent.label.hidden = !visible;
       if (visible) {
         place(agent.frame, shown!);
         setStyle(agent.frame.root, "opacity", (open * fade).toFixed(2));
-        setStyle(agent.frame.ring, "inset", `${(-4 * around - 6 * (1 - open)).toFixed(1)}px`);
+        setStyle(agent.frame.ring, "inset", `${(-RING_GAP * rings[i].inner - 6 * (1 - open)).toFixed(1)}px`);
+        agent.frame.root.classList.toggle("outer", rings[i].inner > 0);
         move(agent.label, labels[i]!.x, labels[i]!.y);
         setStyle(agent.label, "opacity", (open * fade).toFixed(2));
       }

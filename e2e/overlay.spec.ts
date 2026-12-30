@@ -423,3 +423,61 @@ test(`if the layer fails it goes away, and a save is not held (${combo})`, async
   expect(tab.warnings.filter((text) => text.includes("[pagecrew]"))).toHaveLength(1);
   expect(tab.errors).toEqual([]);
 });
+
+test(`after a reload agents are put in place without a flight, and a finished read has no frame (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await hook("PreToolUse", { file: STEP });
+  const id = await hook("PreToolUse", { file: LOGO, tool: "Read", session: "s2" });
+  await hook("PostToolUse", { file: LOGO, tool: "Read", session: "s2", id });
+  await expect(cursor(tab.page, "s2")).toBeAttached();
+  await tab.page.addInitScript(() => {
+    const places = new Set<string>();
+    Object.assign(window, { places });
+    const look = () => {
+      const shadow = document.querySelector("[data-pagecrew]")?.shadowRoot;
+      for (const found of shadow?.querySelectorAll<HTMLElement>('[data-part="cursor"]') ?? []) places.add(found.dataset.place!);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await tab.page.reload();
+  await expect(cursor(tab.page)).toBeAttached();
+  await show(tab.page, ".step");
+  await expect(frame(tab.page)).toHaveAttribute("data-kind", "edit");
+  await expect(frame(tab.page, "s2")).toHaveCount(0);
+  expect(await tab.page.evaluate(() => [...(window as unknown as { places: Set<string> }).places])).not.toContain("flying");
+});
+
+test(`a tab that becomes visible says so and then who has arrived (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  const sent: string[] = [];
+  tab.page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => sent.push(String(payload))));
+  await tab.page.reload();
+  const see = (state: string) =>
+    tab.page.evaluate((state) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await expect.poll(() => sent.some((text) => text.includes("pagecrew:hello"))).toBe(true);
+  await see("hidden");
+  await hook("PreToolUse");
+  const arrivals = () => sent.filter((text) => text.includes("pagecrew:arrived"));
+  await expect.poll(() => arrivals().length).toBe(1);
+  sent.length = 0;
+  await see("visible");
+  await expect.poll(() => arrivals().length).toBe(1);
+  expect(sent.map((text) => JSON.parse(text).event).filter((event) => event?.startsWith("pagecrew:"))).toEqual(["pagecrew:status", "pagecrew:arrived"]);
+});
+
+test(`an agent that leaves in mid-flight is reported as arrived (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  // The flight never gets a second frame.
+  await tab.page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
+  await hook("PreToolUse");
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "flying");
+  expect(tab.arrivals).toEqual([]);
+  await hook("Stop");
+  await expect.poll(() => tab.arrivals.map(({ seq }) => seq)).toEqual([1]);
+});
