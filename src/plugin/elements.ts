@@ -140,8 +140,11 @@ function referencesTo(names: ReadonlySet<string>, program: Node): Reference[] {
       return;
     }
     if (node.type === "MemberExpression") {
-      if (node.computed) search(node.property as Node, "");
-      return search(node.object as Node, `.${node.computed ? "*" : (node.property as Node).name}${path}`);
+      const { name, value } = node.property as Node;
+      if (!node.computed) return search(node.object as Node, `.${name}${path}`);
+      search(node.property as Node, "");
+      const isKnown = /^(string|number)$/.test(typeof value) && !String(value).includes(".");
+      return search(node.object as Node, `.${isKnown ? value : "*"}${path}`);
     }
 
     const declared = node.type === "Program" ? [] : declaredBy(node);

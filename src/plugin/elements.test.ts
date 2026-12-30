@@ -185,7 +185,7 @@ describe("describeFile()", () => {
       'import * as all from "./all.jsx";',
       "const App = () => { useState(); return [row(), ui.cell.big(), all[0], all.item]; };",
     ].join("\n");
-    expect(usesOf(code, "() => { useState(); return [row(), ui.cell.big(), all[0], all.item]; }")).toEqual(["row", "ui.cell.big", "all.*", "all.item"]);
+    expect(usesOf(code, "() => { useState(); return [row(), ui.cell.big(), all[0], all.item]; }")).toEqual(["row", "ui.cell.big", "all.0", "all.item"]);
     expect(describeCode(code).imports).toEqual(["row", "ui", "all"]);
   });
 
@@ -228,7 +228,7 @@ describe("describeFile()", () => {
 
   it("follows what is picked from an imported map or list", () => {
     const code = 'import { maps, key } from "./maps.jsx";\nconst A = () => [maps[key](), maps[0].body, maps?.[1], maps.map(f), maps["a.b"]];';
-    expect(usesOf(code, '() => [maps[key](), maps[0].body, maps?.[1], maps.map(f), maps["a.b"]]')).toEqual(["maps.*", "key", "maps.*.body", "maps.map"]);
+    expect(usesOf(code, '() => [maps[key](), maps[0].body, maps?.[1], maps.map(f), maps["a.b"]]')).toEqual(["maps.*", "key", "maps.0.body", "maps.1", "maps.map"]);
   });
 
   it("knows the static methods of a class by their running code", () => {

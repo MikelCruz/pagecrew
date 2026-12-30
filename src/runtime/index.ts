@@ -46,7 +46,8 @@ function mark(value: unknown, file: string): void {
 }
 
 function note(element: ReactElement, fileName: string): void {
-  const file = fileName.replaceAll("\\", "/");
+  // Some compilers leave the query of the module. Vite takes no path with a real "?".
+  const file = fileName.split("?")[0].replaceAll("\\", "/");
   const { props } = element;
   const owner = element._owner ?? null;
   store.props.set(props, file);
