@@ -29,7 +29,7 @@ export const STYLES = `
 [hidden]{display:none!important}
 .frame,.cursor,.label{position:absolute;left:0;top:0;pointer-events:none}
 .frame .ring{position:absolute;inset:0;border-radius:3px}
-.frame[data-kind="read"] .ring{border:1px solid var(--c);box-shadow:0 0 0 1px ${INK}a6,inset 0 0 0 1px ${INK}59}
+.frame[data-kind="read"] .ring{border:2px solid var(--c);box-shadow:0 0 0 1px ${INK}d9}
 .frame[data-kind="edit"] .ring{border:2px solid var(--c);box-shadow:0 0 0 1px ${INK},inset 0 0 0 1px ${INK}}
 .frame[data-kind="copy"] .ring{border:1px dashed var(--c);outline:1px dashed ${INK}80;outline-offset:0;opacity:.75}
 .ring i{display:none;position:absolute;width:7px;height:7px;background:var(--c);border:1px solid ${INK}}
@@ -45,5 +45,8 @@ i:nth-of-type(3){left:-5px;bottom:-5px}i:nth-of-type(4){right:-5px;bottom:-5px}
 .tag{position:absolute;left:0;top:0}
 .who{display:flex}
 .type{display:inline-block;max-width:min(160px,32vw);overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.compact .type{display:none}
+.compact .tag{padding:1px 4px}
+.compact .file{max-width:56px;font-size:9px}
 .file{display:block;max-width:min(200px,45vw);overflow:hidden;text-overflow:ellipsis;font:500 10px/13px ui-monospace,SFMono-Regular,Menlo,monospace}
 `;

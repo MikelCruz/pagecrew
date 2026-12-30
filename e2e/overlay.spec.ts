@@ -74,6 +74,8 @@ interface Tab {
   /** `seq` of each arrival the page has reported, by agent. */
   arrivals: { id: string; seq: number; at: number }[];
   updates: number[];
+  /** Times the state has reached the page. */
+  states: number;
   errors: string[];
   warnings: string[];
 }
@@ -81,7 +83,7 @@ interface Tab {
 async function openTab(browser: Browser, options: BrowserContextOptions = {}): Promise<Tab> {
   const context = await browser.newContext(options);
   const page = await context.newPage();
-  const tab: Tab = { page, arrivals: [], updates: [], errors: [], warnings: [] };
+  const tab: Tab = { page, arrivals: [], updates: [], states: 0, errors: [], warnings: [] };
   let ready = false;
   page.on("pageerror", (error) => tab.errors.push(error.message));
   page.on("console", (message) => {
@@ -95,7 +97,10 @@ async function openTab(browser: Browser, options: BrowserContextOptions = {}): P
     });
     socket.on("framereceived", ({ payload }) => {
       if (String(payload).includes('"type":"update"')) tab.updates.push(performance.now());
-      if (String(payload).includes('"pagecrew:state"')) ready = true;
+      if (String(payload).includes('"pagecrew:state"')) {
+        ready = true;
+        tab.states++;
+      }
     });
   });
   await page.goto(app.url);
@@ -319,29 +324,6 @@ test(`one arrival per seq, when the flight ends, and a post does not restart it 
   expect(Math.max(...seqs)).toBe(2);
 });
 
-test(`a burst of reads bends the flight without stopping it (${combo})`, async ({ browser }) => {
-  const tab = await openTab(browser);
-  await show(tab.page, ".step");
-  await tab.page.evaluate(() => {
-    const track: [string, string][] = [];
-    Object.assign(window, { track });
-    const look = () => {
-      const found = document.querySelector("[data-pagecrew]")?.shadowRoot?.querySelector<HTMLElement>('[data-part="cursor"]');
-      if (found) track.push([found.dataset.place!, found.style.transform]);
-      requestAnimationFrame(look);
-    };
-    look();
-  });
-  for (const file of [STEP, CSS, STEP, CSS, STEP]) await hook("PreToolUse", { file, tool: "Read" });
-  await landed(tab.page);
-  const track = await tab.page.evaluate(() => (window as unknown as { track: [string, string][] }).track);
-  const first = track.findIndex(([place]) => place === "flying");
-  const last = track.findLastIndex(([place]) => place === "flying");
-  // Events come about 50 ms apart, well inside a flight.
-  const still = track.slice(first + 1, last).filter(([, at], i) => at === track[first + i][1]);
-  expect(still).toEqual([]);
-});
-
 test(`a change that waits goes right after the cursor lands (${combo})`, async ({ browser }) => {
   const tab = await openTab(browser);
   await show(tab.page, ".step");
@@ -360,6 +342,7 @@ test(`a change that waits goes right after the cursor lands (${combo})`, async (
     writeFileSync(path, `${original}// held\n`);
     await expect.poll(() => tab.updates.length, { intervals: [10] }).toBe(1);
     const arrival = tab.arrivals.find(({ seq }) => seq === 3)!;
+    expect(tab.updates[0]).toBeGreaterThanOrEqual(arrival.at);
     expect(arrival.at - seen).toBeGreaterThan(150);
     expect(tab.updates[0] - seen).toBeLessThan(680);
     expect(tab.updates[0] - arrival.at).toBeLessThan(100);
@@ -502,4 +485,247 @@ test(`a frame is cut by its scroller, and an element without a box is still fram
   await hook("PreToolUse", { file: STEP });
   await expect(cursor(tab.page)).toHaveAttribute("data-place", "component");
   expect((await frame(tab.page).boundingBox())!.height).toBeGreaterThan(20);
+});
+
+interface Sample {
+  x: number;
+  y: number;
+  turn: number;
+  place: string;
+  label: string;
+}
+
+/** From now on frames and the clock move only when told, so every frame of a motion can be read. */
+const byHand = (page: Page) =>
+  page.evaluate(() => {
+    let now = performance.now();
+    const queue: FrameRequestCallback[] = [];
+    performance.now = () => now;
+    window.requestAnimationFrame = (callback) => queue.push(callback);
+    const numbers = (text = "") => (text.match(/-?[\d.]+/g) ?? []).map(Number);
+    const look = () => {
+      const shadow = document.querySelector("[data-pagecrew]")?.shadowRoot;
+      const found: Record<string, Sample> = {};
+      for (const cursor of shadow?.querySelectorAll<HTMLElement>('[data-part="cursor"]') ?? []) {
+        const id = cursor.dataset.agent!;
+        const [x, y] = numbers(cursor.style.transform);
+        const [turn = 0] = numbers(cursor.querySelector<HTMLElement>(".arrow")!.style.transform);
+        const label = shadow!.querySelector<HTMLElement>(`[data-part="label"][data-agent="${id}"]`)!;
+        found[id] = { x, y, turn, place: cursor.dataset.place!, label: label.hidden ? "" : label.style.transform };
+      }
+      return found;
+    };
+    Object.assign(window, {
+      step: (count: number) => {
+        const samples = [look()];
+        for (let i = 0; i < count; i++) {
+          now += 16;
+          for (const callback of queue.splice(0)) callback(now);
+          samples.push(look());
+        }
+        return samples;
+      },
+    });
+  });
+
+const step = (page: Page, count: number) =>
+  page.evaluate((count) => (window as unknown as { step(count: number): Record<string, Sample>[] }).step(count), count);
+
+/** Sends an event and waits until the page has it. */
+async function send(tab: Tab, name: string, call: Call = {}): Promise<void> {
+  const before = tab.states;
+  await hook(name, call);
+  await expect.poll(() => tab.states, { intervals: [10] }).toBeGreaterThan(before);
+}
+
+const pairs = <T>(list: T[]) => list.slice(1).map((next, i) => [list[i], next] as const);
+const flying = (samples: Record<string, Sample>[], id = "s1") => samples.filter((sample) => sample[id]?.place === "flying").length;
+/** Longest distance a cursor, or its label, covers from one frame to the next. */
+const longestStep = (samples: Record<string, Sample>[], id: string) =>
+  Math.max(
+    ...pairs(samples).map(([a, b]) => {
+      const [p, q] = [a[id].label.match(/-?[\d.]+/g), b[id].label.match(/-?[\d.]+/g)];
+      return Math.max(Math.hypot(b[id].x - a[id].x, b[id].y - a[id].y), p && q ? Math.hypot(+q[0] - +p[0], +q[1] - +p[1]) : 0);
+    }),
+  );
+
+test(`a burst of reads keeps the momentum of the cursor (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await byHand(tab.page);
+  await send(tab, "PreToolUse", { tool: "Read" });
+  await step(tab.page, 60);
+  await send(tab, "PreToolUse", { tool: "Read", file: FOOTER });
+  const before = await step(tab.page, 8);
+  // Back up, against the way it is going.
+  await send(tab, "PreToolUse", { tool: "Read", file: CSS });
+  const after = await step(tab.page, 1);
+  const heading = (a: Record<string, Sample>, b: Record<string, Sample>) => Math.atan2(b.s1.y - a.s1.y, b.s1.x - a.s1.x);
+  const change = heading(after[0], after[1]) - heading(before.at(-2)!, before.at(-1)!);
+  expect(Math.abs(Math.atan2(Math.sin(change), Math.cos(change)))).toBeLessThan(0.5);
+});
+
+test(`a post in mid-flight does not restart it (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await byHand(tab.page);
+  await send(tab, "PreToolUse", { tool: "Read" });
+  await step(tab.page, 60);
+  const trip = async (post: boolean) => {
+    const id = `trip${++calls}`;
+    await send(tab, "PreToolUse", { file: FOOTER, id });
+    const start = await step(tab.page, 10);
+    if (post) await send(tab, "PostToolUse", { file: FOOTER, id });
+    const frames = flying(start) + flying((await step(tab.page, 60)).slice(1));
+    await send(tab, "PreToolUse", { tool: "Read" });
+    await step(tab.page, 60);
+    return frames;
+  };
+  expect(Math.abs((await trip(true)) - (await trip(false)))).toBeLessThanOrEqual(1);
+});
+
+test(`the edge arrow turns the short way, and turns back (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await byHand(tab.page);
+  await send(tab, "PreToolUse");
+  await step(tab.page, 60);
+  for (const file of [FOOTER, STEP, LOGO, STEP]) {
+    await send(tab, "PreToolUse", { file });
+    const turns = (await step(tab.page, 45)).map((sample) => sample.s1.turn);
+    const moves = pairs(turns).map(([a, b]) => Math.abs(b - a));
+    expect(Math.max(...moves), file).toBeLessThan(0.6);
+    expect(moves.reduce((a, b) => a + b, 0), file).toBeLessThan(Math.PI + 0.05);
+  }
+});
+
+test(`resting cursors and labels keep their spot as others come and go (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await byHand(tab.page);
+  for (const session of ["s1", "s2"]) await send(tab, "PreToolUse", { session });
+  await step(tab.page, 60);
+  /** The frame before an event, then every frame after it. */
+  const after = async (name: string, call: Call, count: number) => {
+    const before = await step(tab.page, 0);
+    await send(tab, name, call);
+    return [...before, ...(await step(tab.page, count))];
+  };
+  const joined = await after("PreToolUse", { session: "s3" }, 60);
+  for (const id of ["s1", "s2"]) expect(longestStep(joined, id), id).toBeLessThan(3);
+  const left = await after("SessionEnd", { session: "s1" }, 60);
+  for (const id of ["s2", "s3"]) expect(longestStep(left, id), id).toBeLessThan(3);
+
+  for (const session of ["s2", "s3"]) await send(tab, "PreToolUse", { session, file: CSS });
+  await step(tab.page, 60);
+  expect(longestStep(await after("SessionEnd", { session: "s2" }, 30), "s3")).toBe(0);
+});
+
+test(`an edit during a long read flight still lands in time (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, { viewport: { width: 1920, height: 500 } });
+  await tab.page.addStyleTag({ content: ".step:first-child{position:fixed;left:0;top:0;width:60px;height:40px;overflow:hidden}" });
+  await byHand(tab.page);
+  await send(tab, "PreToolUse", { tool: "Read" });
+  await step(tab.page, 60);
+  await send(tab, "PreToolUse", { tool: "Read", file: CSS });
+  const start = await step(tab.page, 1);
+  await send(tab, "PreToolUse", { file: CSS });
+  const rest = await step(tab.page, 60);
+  expect(flying(rest)).toBeLessThanOrEqual(32);
+  const moves = pairs([...start, ...rest]).map(([a, b]) => Math.hypot(b.s1.x - a.s1.x, b.s1.y - a.s1.y));
+  // Nothing faster than the flight was already going.
+  expect(Math.max(...moves)).toBeLessThan(moves[0] * 1.6);
+});
+
+test(`no arrival before the frame shows, also after a change of place (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  const style = await tab.page.addStyleTag({ content: "main{opacity:0}" });
+  await byHand(tab.page);
+  await send(tab, "PreToolUse");
+  await step(tab.page, 60);
+  await expect.poll(() => tab.arrivals.map(({ seq }) => seq)).toEqual([1]);
+  await style.evaluate((node) => (node as Element).remove());
+  await send(tab, "PreToolUse");
+  await tab.page.waitForTimeout(100);
+  expect(tab.arrivals.map(({ seq }) => seq)).toEqual([1]);
+  await step(tab.page, 60);
+  await expect.poll(() => tab.arrivals.map(({ seq }) => seq)).toEqual([1, 2]);
+});
+
+for (const hiding of [".step{visibility:hidden}", ".step{opacity:0}", "main{opacity:0}", "main{content-visibility:hidden}", ".step{content-visibility:hidden}"]) {
+  test(`no frame on what cannot be seen: ${hiding} (${combo})`, async ({ browser }) => {
+    const tab = await openTab(browser);
+    await show(tab.page, ".step");
+    const style = await tab.page.addStyleTag({ content: hiding });
+    await hook("PreToolUse");
+    await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
+    await expect(tab.page.locator('[data-part="frame"]:visible')).toHaveCount(0);
+    // Fading in.
+    await style.evaluate((node) => (node as Element).remove());
+    await show(tab.page, ".step");
+    await expect(frame(tab.page)).toBeVisible();
+    await expect(copies(tab.page)).toHaveCount(3);
+  });
+}
+
+test(`a hidden copy is not chosen over a visible one (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await tab.page.addStyleTag({ content: ".step:first-child{visibility:hidden}" });
+  await hook("PreToolUse");
+  await landed(tab.page);
+  await expect.poll(() => offset(tab.page, ".step:nth-child(2)")).toBeLessThanOrEqual(2);
+  await expect(copies(tab.page)).toHaveCount(2);
+});
+
+test(`behind a modal dialog nothing is framed, inside it is (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".card");
+  await hook("PreToolUse", { file: CARD });
+  await expect(frame(tab.page)).toBeVisible();
+  await tab.page.evaluate(() => {
+    const dialog = document.createElement("dialog");
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+  await expect(tab.page.locator('[data-part="frame"]:visible')).toHaveCount(0);
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
+  await tab.page.evaluate(() => document.querySelector("dialog")!.remove());
+  await expect(frame(tab.page)).toBeVisible();
+
+  // The app's own, which is a portal with aria-modal.
+  await tab.page.locator(".card button").nth(1).click();
+  await expect(tab.page.locator(".modal")).toBeVisible();
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
+  await hook("PreToolUse", { file: "src/components/Modal.jsx", session: "s2" });
+  await expect(frame(tab.page, "s2")).toBeVisible();
+  await expect(frame(tab.page)).toHaveCount(0);
+});
+
+test(`a hot update of another file does not keep an edit frame (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  const id = await hook("PreToolUse");
+  await hook("PostToolUse", { id });
+  await landed(tab.page);
+  await tab.page.waitForTimeout(1200);
+  await edit(tab, "src/styles.css", (text) => `${text}\n.unused{}\n`, async () => {
+    await expect(frame(tab.page)).toHaveCount(0, { timeout: 1500 });
+  });
+});
+
+test(`on a narrow screen waiting and stacked agents take less room (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, { viewport: { width: 375, height: 667 } });
+  await show(tab.page, ".step");
+  for (const session of ["s1", "s2", "s3"]) await hook("PreToolUse", { session });
+  for (const agent of ["s1", "s2", "s3"]) await landed(tab.page, agent);
+  const tags = () => tab.page.locator('[data-part="cursor"] .tag').evaluateAll((list) => list.map((tag) => tag.getBoundingClientRect().toJSON() as DOMRect));
+  await tab.page.waitForTimeout(400);
+  expect(new Set((await tags()).map(({ y }) => Math.round(y))).size).toBe(1);
+  for (const session of ["s1", "s2", "s3"]) await hook("PreToolUse", { session, file: CSS });
+  for (const agent of ["s1", "s2", "s3"]) await expect(cursor(tab.page, agent)).toHaveAttribute("data-place", "side");
+  for (const { left } of await tags()) expect(left).toBeGreaterThan(375 - 72);
+  await expect(cursor(tab.page).locator(".tag")).toContainText("Ada");
+  expect((await clashes(tab.page)).bad).toEqual([]);
 });

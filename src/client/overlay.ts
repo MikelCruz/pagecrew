@@ -2,6 +2,7 @@
 import type { AgentView } from "../shared/types";
 import { duration, type Flight, MAX_MS, type Point, sample, takeOff } from "./engine";
 import { type Box, boxOf, edgePoint, firstFree, intersect, isInView } from "./geometry";
+import { isInside, isSeen, MODALS, openModals } from "./seen";
 import { ARROW, COLORS, HOST_STYLE, STYLES } from "./styles";
 
 type Group = Element[];
@@ -22,6 +23,12 @@ const HOP_MS = 200;
 const SEARCH_MS = 500;
 /** From the tip of a cursor to its name. */
 const TAG: Point = { x: 12, y: 14 };
+/** The same for a compact cursor, whose name goes under the arrow. */
+const COMPACT_TAG: Point = { x: 2, y: 16 };
+/** Below this width, agents that wait or share a component show only their name. */
+const NARROW = 520;
+/** How long a resting cursor or label takes to make room. */
+const SLIDE_MS = 250;
 
 interface Size {
   w: number;
@@ -34,14 +41,23 @@ interface Cursor {
   tag: HTMLElement;
   type: HTMLElement;
   file: HTMLElement;
-  /** Size of the tag with and without the file. */
-  short: Size;
-  long: Size;
+  /** Size of the tag with and without the file, in full and compact. */
+  sizes: Record<"full" | "compact", { short: Size; long: Size }>;
 }
 
 interface Frame {
   root: HTMLElement;
   ring: HTMLElement;
+}
+
+/** Where something rests, so that it stays there, and moves smoothly if it cannot. */
+interface Rest {
+  spot?: number;
+  /** What its spot is measured from: if that moves, it follows at once. */
+  anchor: string;
+  to: Point;
+  drawn: Point;
+  slide: { x: number; y: number; start: number } | null;
 }
 
 interface Agent {
@@ -55,9 +71,15 @@ interface Agent {
   group: Group | null;
   pos: Point | null;
   offset: Point;
-  rotation: number;
+  /** How far the arrow is turned now. */
+  turn: number;
   place: Place | null;
-  flight: (Flight & { offset: Point; velocity: Point | null }) | null;
+  flight: (Flight & { offset: Point; turn: number; velocity: Point | null }) | null;
+  cursorRest: Rest | null;
+  labelRest: Rest | null;
+  compact: boolean;
+  /** Whether any copy of the current file has been seen. */
+  seen: boolean;
   /** Longest the next flight may take; 0 when there is none to make. */
   takeOff: number;
   /** Put in place without flights: it was there before the page. */
@@ -74,9 +96,26 @@ interface Target {
   pos: Point;
   offset: Point;
   rotation: number;
+  anchor: string;
+  spot: number;
 }
 
 const hidden = () => document.visibilityState !== "visible";
+/** The same angle, between -180 and 180 degrees. */
+const shortest = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+const keyOf = ({ x, y, w, h }: Box) => `${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`;
+
+/** Where to draw what rests at `to`: there, unless it has to move for something else than its anchor. */
+function settle(rest: Rest | null, spot: number, anchor: string, to: Point, now: number, still: boolean): Rest {
+  let slide = still ? null : (rest?.slide ?? null);
+  if (!still && rest && rest.anchor === anchor && Math.hypot(to.x - rest.to.x, to.y - rest.to.y) > 0.5) {
+    slide = { x: rest.drawn.x - to.x, y: rest.drawn.y - to.y, start: now };
+  }
+  const left = slide ? Math.max(0, 1 - (now - slide.start) / SLIDE_MS) ** 3 : 0;
+  if (left === 0) slide = null;
+  const drawn = { x: to.x + (slide?.x ?? 0) * left, y: to.y + (slide?.y ?? 0) * left };
+  return { spot, anchor, to, drawn, slide };
+}
 
 function element(tag: string, className: string, part?: string, id?: string): HTMLElement {
   const made = document.createElement(tag);
@@ -146,6 +185,9 @@ export function createOverlay({
   let pageChanged = false;
   let remeasure = false;
   let searchedAt = 0;
+  /** Elements that may cover the page, looked for again when it changes. */
+  let candidates: Element[] | null = null;
+  let modals: Element[] = [];
 
   function report(id: string, seq: number): void {
     if ((reported.get(id)?.seq ?? 0) >= seq) return;
@@ -207,10 +249,15 @@ export function createOverlay({
         reportLanded();
       }
     });
-  const onUpdate = () =>
+  const onUpdate = (payload: { updates: { path: string; acceptedPath: string }[] }) =>
     guard(() => {
       const now = performance.now();
-      for (const agent of agents.values()) if (agent.view.action === "edit" && now < frameEnd(agent)) agent.updatedAt = now;
+      const changed = payload.updates.flatMap(({ path, acceptedPath }) => [path, acceptedPath]).map((url) => url.split("?")[0]);
+      for (const agent of agents.values()) {
+        // Only the frames of what changed: the others must expire.
+        const touched = changed.some((url) => url.endsWith(`/${agent.view.file}`));
+        if (touched && agent.view.action === "edit" && now < frameEnd(agent)) agent.updatedAt = now;
+      }
       // React Refresh applies the change a little after this event.
       timers.forEach(clearTimeout);
       timers = [0, 60, 250].map((delay) =>
@@ -242,6 +289,7 @@ export function createOverlay({
     const observer = new MutationObserver((records) =>
       guard(() => {
         for (const record of records) {
+          candidates = null;
           if (record.type === "attributes") {
             const target = record.target as HTMLDialogElement;
             if (target instanceof HTMLDialogElement && target.open) raise();
@@ -249,7 +297,7 @@ export function createOverlay({
         }
       }),
     );
-    observer.observe(document.documentElement, { subtree: true, childList: true, attributeFilter: ["open"] });
+    observer.observe(document.documentElement, { subtree: true, childList: true, attributeFilter: ["open", "aria-modal"] });
     document.addEventListener("toggle", onToggle, true);
     document.addEventListener("visibilitychange", onVisibility);
     addEventListener("resize", onResize);
@@ -265,6 +313,7 @@ export function createOverlay({
     layer.observer.disconnect();
     layer.host.remove();
     layer = null;
+    candidates = null;
     document.removeEventListener("toggle", onToggle, true);
     document.removeEventListener("visibilitychange", onVisibility);
     removeEventListener("resize", onResize);
@@ -280,10 +329,15 @@ export function createOverlay({
     agent.labelSize = { w: label.offsetWidth, h: label.offsetHeight };
     label.hidden = hiddenLabel;
     const hiddenFile = cursor.file.hidden;
-    cursor.file.hidden = false;
-    cursor.long = { w: cursor.tag.offsetWidth, h: cursor.tag.offsetHeight };
-    cursor.file.hidden = true;
-    cursor.short = { w: cursor.tag.offsetWidth, h: cursor.tag.offsetHeight };
+    const size = () => ({ w: cursor.tag.offsetWidth, h: cursor.tag.offsetHeight });
+    for (const mode of ["full", "compact"] as const) {
+      cursor.root.classList.toggle("compact", mode === "compact");
+      cursor.file.hidden = false;
+      const long = size();
+      cursor.file.hidden = true;
+      cursor.sizes[mode] = { long, short: size() };
+    }
+    cursor.root.classList.toggle("compact", agent.compact);
     cursor.file.hidden = hiddenFile;
   }
 
@@ -311,9 +365,10 @@ export function createOverlay({
     const frame = makeFrame(view.id, color, view.action);
     build().root.append(frame.root, label, root);
     const none = { w: 0, h: 0 };
+    const unmeasured = { short: none, long: none };
     return {
       view,
-      cursor: { root, arrow, tag, type, file, short: none, long: none },
+      cursor: { root, arrow, tag, type, file, sizes: { full: unmeasured, compact: unmeasured } },
       frame,
       label,
       labelSize: none,
@@ -322,9 +377,13 @@ export function createOverlay({
       group: null,
       pos: null,
       offset: TAG,
-      rotation: 0,
+      turn: 0,
       place: null,
       flight: null,
+      cursorRest: null,
+      labelRest: null,
+      compact: false,
+      seen: false,
       takeOff: MAX_MS,
       quiet: first,
       landedAt: null,
@@ -354,13 +413,14 @@ export function createOverlay({
     const boxes = groups.map((group) => visibleBox(group));
     const view = { x: 0, y: 0, w: innerWidth, h: innerHeight };
     let index = boxes.findIndex((box) => box && intersect(box, view));
-    if (index === -1) index = groups.findIndex((group) => boxOf(group));
+    if (index === -1) index = groups.findIndex((group) => boxOf(seenOf(group)));
     return groups[index] ?? groups[0] ?? null;
   }
 
   /** Looks for the elements of some agents again, keeping the copy each one had. */
   function searchAgain(list: Agent[]): void {
     const found = new Map<string, Group[]>();
+    lookForModals();
     for (const agent of list) {
       const { file } = agent.view;
       let groups = found.get(file);
@@ -385,6 +445,12 @@ export function createOverlay({
     if (newFile || before.action !== view.action) agent.doneAt = null;
     agent.frame.root.dataset.kind = view.action;
 
+    // An edit must land sooner than a read may take to.
+    const { flight } = agent;
+    if (!newFile && before.action !== "edit" && view.action === "edit" && flight && flight.start + flight.ms - now > EDIT_FLIGHT_MS) {
+      agent.takeOff = EDIT_FLIGHT_MS;
+    }
+
     if (newFile) {
       const name = fileName(view.file);
       agent.cursor.file.textContent = name;
@@ -392,6 +458,9 @@ export function createOverlay({
       agent.group = null;
       agent.groups = [];
       agent.landedAt = null;
+      agent.seen = false;
+      agent.cursorRest = null;
+      agent.labelRest = null;
       agent.takeOff = view.action === "edit" ? EDIT_FLIGHT_MS : MAX_MS;
       if (agent.flight) agent.flight.velocity ??= { x: 0, y: 0 };
       measure(agent);
@@ -423,11 +492,21 @@ export function createOverlay({
     return doneAt === null ? Infinity : Math.max(doneAt, landedAt ?? Infinity, updatedAt) + EDIT_MS;
   }
 
+  function lookForModals(): void {
+    candidates ??= Array.from(document.querySelectorAll(MODALS));
+    modals = openModals(candidates);
+  }
+
+  /** The elements of a group that can be seen: not hidden, and not behind a modal. */
+  const seenOf = (group: Group) => group.filter((one) => isSeen(one) && (modals.length === 0 || isInside(one, modals)));
+
   /** What shows of a group: its box, cut by the scrollers it is in. */
   function visibleBox(group: Group): Box | null {
-    let box = boxOf(group);
-    let list = clippers.get(group[0]);
-    if (!list) clippers.set(group[0], (list = clippersOf(group[0])));
+    const seen = seenOf(group);
+    let box = boxOf(seen);
+    if (!box) return null;
+    let list = clippers.get(seen[0]);
+    if (!list) clippers.set(seen[0], (list = clippersOf(seen[0])));
     for (const clipper of list) {
       if (!box) break;
       const { x, y, width, height } = clipper.getBoundingClientRect();
@@ -436,16 +515,17 @@ export function createOverlay({
     return box;
   }
 
-  /** Takes the first free spot among the candidates, or the first one if there is none. */
-  function claim(candidates: Box[], taken: Box[], view: Box): number {
-    const index = Math.max(0, firstFree(candidates, taken, view));
+  /** Takes the preferred spot if it is free, or else the first one that is. */
+  function claim(candidates: Box[], taken: Box[], view: Box, preferred?: number): number {
+    const kept = preferred !== undefined && candidates[preferred] && firstFree([candidates[preferred]], taken, view) === 0;
+    const index = kept ? preferred : Math.max(0, firstFree(candidates, taken, view));
     taken.push(candidates[index]);
     return index;
   }
 
   const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-  function labelSpot({ w, h }: Size, on: Box, taken: Box[], view: Box): Box {
+  function labelSpot({ w, h }: Size, on: Box, taken: Box[], view: Box, preferred?: number): { box: Box; spot: number } {
     const left = clamp(on.x, 4, view.w - w - 4);
     const above = on.y - h - 4;
     const inside = Math.max(on.y, 0) + 4;
@@ -453,36 +533,44 @@ export function createOverlay({
     for (const y of [above, above - h - 3, inside, inside + h + 3, above - 2 * (h + 3), inside + 2 * (h + 3)]) {
       for (let column = 0; column < 4; column++) candidates.push({ x: left + column * (w + 4), y, w, h });
     }
-    return candidates[claim(candidates, taken, view)];
+    const spot = claim(candidates, taken, view, preferred);
+    return { box: candidates[spot], spot };
   }
 
+  const sizeOf = (agent: Agent) => agent.cursor.sizes[agent.compact ? "compact" : "full"];
+  const tagAt = (agent: Agent) => (agent.compact ? COMPACT_TAG : TAG);
+  const keptSpot = (agent: Agent, place: Place) => (agent.place === place ? agent.cursorRest?.spot : undefined);
+
   function onComponent(agent: Agent, box: Box, taken: Box[], view: Box): Target {
-    const { w, h } = agent.cursor.short;
-    const x = clamp(Math.min(box.x + box.w - 8, view.w - 4 - TAG.x - w), 4, view.w);
-    const y = clamp(box.y + box.h - 6, 4, view.h - TAG.y - h - 4);
+    const { w, h } = sizeOf(agent).short;
+    const tag = tagAt(agent);
+    const x = clamp(Math.min(box.x + box.w - 8, view.w - 4 - tag.x - w), 4, view.w);
+    const y = clamp(box.y + box.h - 6, 4, view.h - tag.y - h - 4);
     const spots: Box[] = [];
     for (const row of [0, 1, -1, 2, -2, -3, -4, -5]) {
       for (let column = 0; column < 6; column++) {
-        spots.push({ x: x - column * (w + TAG.x + 4), y: y + row * (h + TAG.y + 2), w: w + TAG.x, h: h + TAG.y });
+        spots.push({ x: x - column * (w + tag.x + 4), y: y + row * (h + tag.y + 2), w: w + tag.x, h: h + tag.y });
       }
     }
-    const spot = spots[claim(spots, taken, view)];
-    return { place: "component", pos: { x: spot.x, y: spot.y }, offset: TAG, rotation: 0 };
+    const spot = claim(spots, taken, view, keptSpot(agent, "component"));
+    return { place: "component", pos: { x: spots[spot].x, y: spots[spot].y }, offset: tag, rotation: 0, anchor: "", spot };
   }
 
   function atSide(agent: Agent, taken: Box[], view: Box): Target {
-    const { w, h } = agent.cursor.long;
-    const size = { w: w + TAG.x, h: h + TAG.y };
+    const { w, h } = sizeOf(agent).long;
+    const tag = tagAt(agent);
+    const size = { w: w + tag.x, h: h + tag.y };
     const spots: Box[] = [];
     for (const row of [0, 1, 2, 3, -1, -2, -3, -4, 4, 5]) {
-      spots.push({ x: view.w - size.w - 8, y: view.h * 0.4 + row * (size.h + 6), ...size });
+      spots.push({ x: view.w - size.w - (agent.compact ? 4 : 8), y: view.h * 0.4 + row * (size.h + 6), ...size });
     }
-    const spot = spots[claim(spots, taken, view)];
-    return { place: "side", pos: { x: spot.x, y: spot.y }, offset: TAG, rotation: 0 };
+    const spot = claim(spots, taken, view, keptSpot(agent, "side"));
+    const pos = { x: spots[spot].x, y: spots[spot].y };
+    return { place: "side", pos, offset: tag, rotation: 0, anchor: keyOf(view), spot };
   }
 
   function atEdge(agent: Agent, box: Box, taken: Box[], view: Box): Target {
-    const { w, h } = agent.cursor.long;
+    const { w, h } = sizeOf(agent).long;
     const { x, y, angle } = edgePoint(box, view.w, view.h);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
@@ -499,10 +587,11 @@ export function createOverlay({
       const used = { x: left, y: top, w: Math.max(tagX + w, pos.x + 8) - left, h: Math.max(tagY + h, pos.y + 8) - top };
       return { pos, offset: { x: tagX - pos.x, y: tagY - pos.y }, used };
     });
-    const used = spots.map((spot) => spot.used);
-    const { pos, offset } = spots[claim(used, taken, view)];
+    const used = spots.map((one) => one.used);
+    const spot = claim(used, taken, view, keptSpot(agent, "edge"));
+    const { pos, offset } = spots[spot];
     // The arrow of the drawing points at -120 degrees.
-    return { place: "edge", pos, offset, rotation: angle + (2 * Math.PI) / 3 };
+    return { place: "edge", pos, offset, rotation: angle + (2 * Math.PI) / 3, anchor: keyOf(box), spot };
   }
 
   /** Reads every box, then places everything, then writes. */
@@ -516,6 +605,7 @@ export function createOverlay({
       gone.push(...list.filter((agent) => !agent.group && !gone.includes(agent)));
     }
     if (gone.length > 0) searchAgain(gone);
+    else lookForModals();
     if (remeasure) {
       remeasure = false;
       list.forEach(measure);
@@ -524,8 +614,14 @@ export function createOverlay({
     const view = { x: 0, y: 0, w: document.documentElement.clientWidth, h: document.documentElement.clientHeight };
     const files = new Set<string>();
     const boxes = list.map((agent) => {
-      const box = agent.group && boxOf(agent.group);
-      const shown = box ? visibleBox(agent.group!) : null;
+      let shown = agent.group && visibleBox(agent.group);
+      // Until one has been seen, the first that shows is the one.
+      if (!shown && !agent.seen && agent.groups.some((group) => visibleBox(group))) {
+        agent.group = choose(agent.groups);
+        shown = agent.group && visibleBox(agent.group);
+      }
+      if (shown) agent.seen = true;
+      const box = agent.group && boxOf(seenOf(agent.group));
       const framed = shown !== null && intersect(shown, view) !== null && now < frameEnd(agent);
       let copies: Box[] = [];
       // One agent outlines the other copies of a file.
@@ -550,22 +646,35 @@ export function createOverlay({
     /** A box with every frame around it: names go outside of all of them. */
     const around = (box: Box, by: number) => ({ x: box.x - by, y: box.y - by, w: box.w + 2 * by, h: box.h + 2 * by });
 
+    // Names at rest choose first, so that newcomers and flights go around them.
     const taken: Box[] = [];
-    const labels = list.map((agent, i) => {
-      const { shown, framed } = boxes[i];
-      return framed ? labelSpot(agent.labelSize, around(shown!, rings[i].spread), taken, view) : null;
-    });
-    const targets = list.map((agent, i) => {
-      const { box, shown } = boxes[i];
-      if (box && !isInView(box, view.w, view.h)) return atEdge(agent, box, taken, view);
-      const part = shown && intersect(shown, view);
-      return part ? onComponent(agent, around(part, rings[i].spread), taken, view) : atSide(agent, taken, view);
-    });
+    const labels: ({ box: Box; spot: number } | null)[] = list.map(() => null);
+    const targets: Target[] = [];
+    const resting = list.map((agent) => !agent.flight && !agent.takeOff && agent.cursorRest !== null);
+    for (const rested of [true, false]) {
+      list.forEach((agent, i) => {
+        const { shown, framed } = boxes[i];
+        if (resting[i] !== rested || !framed) return;
+        labels[i] = labelSpot(agent.labelSize, around(shown!, rings[i].spread), taken, view, agent.labelRest?.spot);
+      });
+      list.forEach((agent, i) => {
+        if (resting[i] !== rested) return;
+        const { box, shown } = boxes[i];
+        const off = box !== null && !isInView(box, view.w, view.h);
+        const part = !off && shown ? intersect(shown, view) : null;
+        agent.compact = view.w < NARROW && !off && (part === null || rings[i].spread > 0);
+        if (off) targets[i] = atEdge(agent, box, taken, view);
+        else if (part) targets[i] = { ...onComponent(agent, around(part, rings[i].spread), taken, view), anchor: keyOf(part) };
+        else targets[i] = atSide(agent, taken, view);
+      });
+    }
 
     list.forEach((agent, i) => {
       const target = targets[i];
       const still = instant || reduced || agent.quiet || hidden();
-      if (agent.place !== null && agent.place !== target.place && !agent.takeOff && !agent.flight) agent.takeOff = HOP_MS;
+      const moved = agent.place !== null && agent.place !== target.place;
+      if (moved && !agent.takeOff && !agent.flight) agent.takeOff = HOP_MS;
+      if (moved) agent.cursorRest = null;
       agent.place = target.place;
 
       let landing = 0;
@@ -583,7 +692,8 @@ export function createOverlay({
         const bend = (agent.view.color % 2 ? -1 : 1) * (0.32 + (agent.view.color % 3) * 0.09);
         const ms = duration(distance, Math.hypot(view.w, view.h), agent.takeOff);
         agent.pos = from;
-        agent.flight = { ...takeOff(from, velocity, bend, now, ms), offset: agent.offset, velocity };
+        agent.flight = { ...takeOff(from, velocity, bend, now, ms), offset: agent.offset, turn: agent.turn, velocity };
+        agent.cursorRest = null;
         agent.takeOff = 0;
       }
 
@@ -596,16 +706,25 @@ export function createOverlay({
         const from = agent.flight.offset;
         pos = step;
         offset = { x: from.x + (offset.x - from.x) * t, y: from.y + (offset.y - from.y) * t };
-        rotation *= landing;
+        rotation = agent.flight.turn + shortest(rotation - agent.flight.turn) * (1 - (1 - t) ** 2);
         if (step.done) agent.flight = null;
+      } else {
+        rotation = agent.turn + shortest(rotation - agent.turn);
+      }
+      if (agent.flight) agent.cursorRest = null;
+      else {
+        agent.cursorRest = settle(agent.cursorRest, target.spot, target.anchor, pos, now, still);
+        pos = agent.cursorRest.drawn;
       }
       agent.pos = { x: pos.x, y: pos.y };
       agent.offset = offset;
+      agent.turn = rotation;
       if (!agent.flight) agent.landedAt ??= now;
 
       // Writes.
       const { root, arrow, tag, file } = agent.cursor;
       root.dataset.place = agent.flight ? "flying" : target.place;
+      root.classList.toggle("compact", agent.compact);
       file.hidden = agent.flight !== null || target.place === "component";
       move(root, pos.x, pos.y);
       move(tag, offset.x, offset.y);
@@ -617,6 +736,7 @@ export function createOverlay({
       const end = frameEnd(agent);
       const fade = agent.view.action === "read" ? clamp((end - now) / READ_FADE_MS, 0, 1) : 1;
       const visible = framed && open > 0 && target.place === "component";
+      if (!visible) agent.labelRest = null;
       agent.frame.root.hidden = !visible;
       agent.label.hidden = !visible;
       if (visible) {
@@ -624,7 +744,9 @@ export function createOverlay({
         setStyle(agent.frame.root, "opacity", (open * fade).toFixed(2));
         setStyle(agent.frame.ring, "inset", `${(-RING_GAP * rings[i].inner - 6 * (1 - open)).toFixed(1)}px`);
         agent.frame.root.classList.toggle("outer", rings[i].inner > 0);
-        move(agent.label, labels[i]!.x, labels[i]!.y);
+        const { box, spot } = labels[i]!;
+        agent.labelRest = settle(agent.labelRest, spot, keyOf(shown!), box, now, still);
+        move(agent.label, agent.labelRest.drawn.x, agent.labelRest.drawn.y);
         setStyle(agent.label, "opacity", (open * fade).toFixed(2));
       }
 
@@ -675,11 +797,10 @@ export function createOverlay({
         const now = performance.now();
         const ids = new Set(next.map(({ id }) => id));
         for (const [id, agent] of agents) if (!ids.has(id)) leave(id, agent);
-        const inPlace = new Set<string>();
+        const there = new Set<string>();
         for (const view of next) {
           apply(view, now);
-          const agent = agents.get(view.id)!;
-          if (!agent.flight && !agent.takeOff && agent.landedAt !== null) inPlace.add(view.id);
+          if (agents.get(view.id)!.landedAt !== null) there.add(view.id);
         }
         first = false;
         if (agents.size === 0) {
@@ -692,7 +813,8 @@ export function createOverlay({
         }
         layout(now);
         // Without animation frames, and for whoever was there already, say it now.
-        for (const [id, agent] of agents) if (hidden() || inPlace.has(id)) report(id, agent.view.seq);
+        // Only after the layout, which may have started a flight to a new place.
+        for (const [id, agent] of agents) if (hidden() || (there.has(id) && !agent.flight)) report(id, agent.view.seq);
         raf ||= requestAnimationFrame(tick);
       });
     },
