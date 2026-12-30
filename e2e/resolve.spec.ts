@@ -119,6 +119,8 @@ const PAGES = [
   // A file that hides createElement, and one full of components.
   { name: "decisions", path: "adversarial/decisions/index.html", root: "app", ready: "#effect > p", module: "adversarial/decisions/hiddenInside.jsx", redirected: false },
   { name: "functions", path: "adversarial/functions/index.html", root: "app", ready: "#functions", module: "adversarial/functions/parts.jsx", redirected: true },
+  // Several createElement calls in one file.
+  { name: "proof", path: "adversarial/proof/index.html", root: "app", ready: "#proof", module: "adversarial/proof/parts.jsx", redirected: true },
 ];
 
 for (const { name, path, root: rootId, ready, module, redirected } of PAGES) {

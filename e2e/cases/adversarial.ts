@@ -14,12 +14,12 @@ export interface AdversarialCase {
   name: string;
   file: string;
   /**
-   * "functions" is a page of its own, as it loads. On the decisions page, "given" as it loads and "updated" once every component in it has
+   * "functions" and "proof" are pages of their own, as they load. On the decisions page, "given" as it loads and "updated" once every component in it has
    * received new content. On the first page, "full" as it loads and "emptied" once its lists have no items. On the
    * shapes page, "shapes" as it loads, "swapped" once some elements give way to equal ones
    * from other files, and "burst" after creating over 10,000 elements at once.
    */
-  state: "full" | "emptied" | "shapes" | "swapped" | "burst" | "given" | "updated" | "functions";
+  state: "full" | "emptied" | "shapes" | "swapped" | "burst" | "given" | "updated" | "functions" | "proof";
   expected: string[][];
   /** Known to get a wrong frame. Still counted as wrong. */
   open?: true;
@@ -117,6 +117,50 @@ const functions: Pick<AdversarialCase, "name" | "file" | "expected" | "open">[] 
   { name: "render function of a third file, called by a library", file: "RendersInLibrary.jsx", expected: [] },
   { name: "render function written next to who calls it", file: "RendersHeadless.jsx", expected: [] },
   { name: "keyed render function written next to who calls it", file: "RendersKeyed.jsx", expected: [] },
+];
+
+/**
+ * Files whose only element is a component of another file, and the outermost DOM element is out
+ * of the code of that component. Those with two groups show it twice, the second time with a
+ * function that they received.
+ */
+const proof: Pick<AdversarialCase, "name" | "file" | "expected" | "open">[] = [
+  { name: "element is a constant", file: "Constant.jsx", expected: [["#Constant > p"], ["#ConstantClose > p"]] },
+  { name: "element is in a list of its file", file: "List.jsx", expected: [["#List > p"], ["#ListClose > p"]] },
+  { name: "element is from a helper", file: "Helper.jsx", expected: [["#Helper > p"], ["#HelperClose > p"]] },
+  { name: "element is from a helper that calls another", file: "HelperTwice.jsx", expected: [["#HelperTwice > p"], ["#HelperTwiceClose > p"]] },
+  { name: "component is an object method", file: "ObjectMethod.jsx", expected: [["#ObjectMethod > p"], ["#ObjectMethodClose > p"]] },
+  { name: "element is keyed after a spread, first of two", file: "KeyedFirst.jsx", expected: [["#KeyedFirst > p"], ["#KeyedFirstClose > p"]] },
+  { name: "element is keyed after a spread, second of two", file: "KeyedSecond.jsx", expected: [["#KeyedSecond > p"], ["#KeyedSecondClose > p"]] },
+  { name: "element is an imported constant", file: "ImportedConstant.jsx", expected: [["#ImportedConstant > p"], ["#ImportedConstantClose > p"]] },
+  { name: "element is from an imported helper", file: "ImportedHelper.jsx", expected: [["#ImportedHelper > p"], ["#ImportedHelperClose > p"]] },
+  { name: "element is from an imported hook", file: "ImportedHook.jsx", expected: [["#ImportedHook > p"], ["#ImportedHookClose > p"]] },
+  { name: "element is from a helper of an imported namespace", file: "ImportedNamespace.jsx", expected: [["#ImportedNamespace > p"], ["#ImportedNamespaceClose > p"]] },
+  { name: "element is from a method of an imported object", file: "ImportedMember.jsx", expected: [["#ImportedMember > p"], ["#ImportedMemberClose > p"]] },
+  { name: "element is from an imported helper that calls another", file: "ImportedChain.jsx", expected: [["#ImportedChain > p"], ["#ImportedChainClose > p"]] },
+  { name: "code is equal to that of another file", file: "EqualCode.jsx", expected: [["#EqualCode > p"], ["#EqualCodeClose > p"]] },
+  { name: "element is kept in state", file: "State.jsx", expected: [["#State > p"], ["#StateClose > p"]] },
+  { name: "element is from a method of its class", file: "ClassMethod.jsx", expected: [["#ClassMethod > p"], ["#ClassMethodClose > p"]] },
+  { name: "view is picked from a map", file: "Views.jsx", expected: [["#Views > p"], ["#ViewsClose > p"]] },
+  { name: "component reads the mode", file: "Mode.jsx", expected: [["#Mode > p"], ["#ModeClose > p"]] },
+  { name: "component clones its own element", file: "Clone.jsx", expected: [["#Clone > p"], ["#CloneClose > p"]] },
+  { name: "element is from a library function", file: "LibraryElement.jsx", expected: [["#LibraryElement > p"], ["#LibraryElementClose > p"]] },
+  { name: "element is in a list from a library function", file: "LibraryList.jsx", expected: [["#LibraryList > p"], ["#LibraryListClose > p"]] },
+  { name: "child is from an imported helper", file: "ChildHelper.jsx", expected: [["#ChildHelper > p"], ["#ChildHelperClose > p"]] },
+  { name: "child is from a library function", file: "ChildLibrary.jsx", expected: [["#ChildLibrary > p"], ["#ChildLibraryClose > p"]] },
+  { name: "element is in the router of its file", file: "Routes.jsx", expected: [["#Routes > em"], ["#RoutesClose > em"]] },
+  { name: "layout around a page kept in a constant", file: "LayoutUser.jsx", expected: [["#LayoutUser > h2"]] },
+  { name: "function in a received element, called", file: "ColumnStrict.jsx", expected: [] },
+  { name: "function in a received element, passed on", file: "ColumnPassed.jsx", expected: [] },
+  { name: "function in a received element, read one level down", file: "ColumnBelow.jsx", expected: [] },
+  { name: "function in a received element, read by a library", file: "ColumnLibrary.jsx", expected: [] },
+  { name: "function from a context, passed on", file: "ContextPassed.jsx", expected: [] },
+  { name: "function from a context, read one level down", file: "ContextBelow.jsx", expected: [] },
+  { name: "function kept in a module", file: "ModuleKept.jsx", expected: [] },
+  { name: "function from a store, passed on", file: "StoreKept.jsx", expected: [] },
+  { name: "createElement function of a .js file, called by an object method", file: "PlainToMethod.jsx", expected: [] },
+  { name: "function in a parameter with the name of a helper", file: "SameName.jsx", expected: [] },
+  { name: "function that the component also imports", file: "SameHelper.jsx", expected: [] },
 ];
 
 export const adversarialCases: AdversarialCase[] = [
@@ -230,4 +274,5 @@ export const adversarialCases: AdversarialCase[] = [
     decisions.map(({ name, file, expected }) => ({ name: `${name} (${state})`, file: at(`decisions/${file}`), state, expected })),
   ),
   ...functions.map((item) => ({ ...item, file: at(`functions/${item.file}`), state: "functions" as const })),
+  ...proof.map((item) => ({ ...item, file: at(`proof/${item.file}`), state: "proof" as const })),
 ];
