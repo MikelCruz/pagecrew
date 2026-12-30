@@ -17,9 +17,12 @@ const UNSTABLE = new RegExp(
   "g",
 );
 
+/** `{ ref: ref }`, which may be printed as `{ ref }`. */
+const SHORTHAND = /(?<![\w$])([\w$]+):\1(?![\w$])/g;
+
 /** Equal functions of two files get the same one, so it says where a function may be from. */
 export function fingerprint(code: string): string {
-  const text = code.replace(UNSTABLE, "");
+  const text = code.replace(UNSTABLE, "").replace(SHORTHAND, "$1");
   let a = 0xdeadbeef;
   let b = 0x41c6ce57;
   for (let index = 0; index < text.length; index += 1) {

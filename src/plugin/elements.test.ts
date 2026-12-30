@@ -134,6 +134,7 @@ describe("functionsIn()", () => {
     expect(print('() => import("./a.jsx")')).toBe(print('() => import("/src/a.jsx?t=1")'));
     expect(print("() => process.env.NODE_ENV")).toBe(print('() => "development"'));
     expect(print("() => a(this, 'b'); // c")).toBe(print('() =>\n  a(void 0, "b")'));
+    expect(print("() => a({ ref: ref, b: bc })")).toBe(print("() => a({\n\tref,\n\tb: bc\n})"));
     expect(print("() => 1")).not.toBe(print("() => 2"));
   });
 
