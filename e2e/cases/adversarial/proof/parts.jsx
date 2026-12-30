@@ -65,6 +65,8 @@ export const LibraryRow = () => flexRow("row");
 
 // The outermost element is from a function, or an element, that reached the component.
 export const Calls = ({ render }) => render("called");
+export const GivesImported = () => <Calls render={sharedRow} />;
+export const GivesClosure = () => <Calls render={(text) => <p>{text}</p>} />;
 export const Section = ({ children }) => Children.only(children).props.render("section");
 
 export const Painter = createContext(null);

@@ -224,6 +224,28 @@ test(`a component can be added and renamed in a hot update (${combo})`, async ({
   expect(await withHotEdit(page, root, "adversarial/functions/anonymous.jsx", anonymous, nameless)).toBe(1);
 });
 
+test(`what a component uses can change in a hot update (${combo})`, async ({ page }) => {
+  await warmUp(page, server, [PROOF]);
+  const proof = (file: string) => `adversarial/proof/${file}`;
+  const edits = [
+    { user: "Helper", file: "parts.jsx", from: "const show = (text) => <p>{text}</p>;", to: "const show = (text) => (\n  <p>Moved {text}</p>\n);", text: "Moved helped" },
+    { user: "Constant", file: "parts.jsx", from: "const EMPTY = <p>empty</p>;", to: "const EMPTY = (\n  <p>Moved</p>\n);", text: "Moved" },
+    { user: "ImportedHelper", file: "shared.jsx", from: "sharedRow = (text) => <p>{text}</p>;", to: "sharedRow = (text) => (\n  <p>Moved {text}</p>\n);", text: "Moved row" },
+    // It stops being its work.
+    { user: "Helper", file: "parts.jsx", from: 'Helped = () => show("helped");', to: 'Helped = () => useContext(Painter)("given");', text: "given", tag: "em", right: 0 },
+  ];
+  for (const { user, file, from, to, text, tag = "p", right = 1 } of edits) {
+    const got = async (selector: string) => compare(page, proof(`${user}.jsx`), [[selector]]);
+    expect((await got(`#${user} > p`)).right).toBe(1);
+    const shows = { selector: `#${user} > ${tag}`, text };
+    const during = await withHotEdit(page, root, proof(file), { from, to, shows }, () => got(shows.selector));
+    expect({ right: during.right, other: during.other }).toEqual({ right, other: 0 });
+    await expect(page.locator(`#${user} > p`)).not.toContainText("Moved");
+    expect(await hasMarker(page)).toBe(true);
+    expect((await got(`#${user} > p`)).right).toBe(1);
+  }
+});
+
 test(`large lists take little time (${combo})`, async ({ page }) => {
   test.setTimeout(120_000);
   const shapes = [

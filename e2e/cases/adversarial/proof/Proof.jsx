@@ -27,6 +27,9 @@ import List from "./List.jsx";
 import Mode from "./Mode.jsx";
 import ModuleKept from "./ModuleKept.jsx";
 import ObjectMethod from "./ObjectMethod.jsx";
+import PassesImported from "./PassesImported.jsx";
+import PartGivesImported from "./PartGivesImported.jsx";
+import PartGivesClosure from "./PartGivesClosure.jsx";
 import PlainToMethod from "./PlainToMethod.jsx";
 import Routes from "./Routes.jsx";
 import SameHelper from "./SameHelper.jsx";
@@ -79,6 +82,9 @@ export default function Proof() {
           <div id="Mode"><Mode close={close} /></div>
           <div id="ModuleKept"><ModuleKept /></div>
           <div id="ObjectMethod"><ObjectMethod close={close} /></div>
+          <div id="PassesImported"><PassesImported close={close} /></div>
+          <div id="PartGivesImported"><PartGivesImported close={close} /></div>
+          <div id="PartGivesClosure"><PartGivesClosure close={close} /></div>
           <div id="PlainToMethod"><PlainToMethod render={paintPlain} /></div>
           <div id="Routes"><Routes close={close} /></div>
           <div id="SameHelper"><SameHelper render={sharedRow} /></div>
