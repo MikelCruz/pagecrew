@@ -236,6 +236,14 @@ test(`tabs that show no flight hold nothing (${combo})`, async ({ browser }) => 
   }
 });
 
+test(`a hidden tab, which arrives at once, does not let go what another one holds (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, app, { deaf: true });
+  const hidden = await openTab(browser, app, { hidden: true });
+  await hook("PreToolUse");
+  expect(await timeEdit(tab, app, STEP)).toBeGreaterThan(MAX_HOLD - 20);
+  expect(hasArrived(hidden, 1)).toBe(true);
+});
+
 test(`an edit by hand is not delayed, or 100 ms where an agent has just been (${combo})`, async ({ browser }) => {
   const tab = await openTab(browser, app);
   await hook("PreToolUse", { file: STEP, tool: "Read" });
