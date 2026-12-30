@@ -1,9 +1,9 @@
 import { parseAst } from "vite";
 import { describe, expect, it } from "vitest";
 import { fingerprint, sitesIn } from "../shared/definitions";
-import { functionsIn, hidesCreateElement, redirectCreateElement } from "./elements";
+import { describeFile, hidesCreateElement, redirectCreateElement } from "./elements";
 
-const redirect = (code: string) => redirectCreateElement(code, "/app/A.jsx", (source) => parseAst(source))?.code;
+const redirect = (code: string) => redirectCreateElement(code, "/app/A.jsx", (source) => parseAst(source));
 
 /** The rewritten part, without what is added at the end. */
 const body = (code: string) => redirect(code)?.split("\n").slice(0, code.split("\n").length);
@@ -40,9 +40,24 @@ describe("redirectCreateElement()", () => {
   });
 
   it("follows uses through the default and namespace imports", () => {
-    expect(redirect('import R from "react";\nR.createElement("p");')).toContain('\n_pagecrewCreate("p");');
-    expect(redirect('import * as React from "react";\nReact.createElement("p");')).toContain('\n_pagecrewCreate    ("p");');
+    expect(redirect('import R from "react";\nR.createElement("p");')).toContain('\n_pagecrew0_____("p");');
+    expect(redirect('import * as React from "react";\nReact.createElement("p");')).toContain('\n_pagecrew0_________("p");');
     expect(redirect('import React from "react";\nconst h = React.createElement;')).toContain("const h = _pagecrewCreate    ;");
+  });
+
+  it("tells the calls apart, when the name fits", () => {
+    const output = redirect('import { createElement, createElement as h } from "react";\ncreateElement(h("p")); createElement("b");')!;
+    expect(output).toContain('\n_pagecrew0___(h("p")); _pagecrew1___("b");');
+    expect(output).toContain('function _pagecrew1___() { return _pagecrewIn("/app/A.jsx", _pagecrewRaw, arguments, "c1"); }');
+    parseAst(output);
+  });
+
+  it("minds what else has the same name", () => {
+    const start = 'import { createElement } from "react";\n';
+    const last = (code: string) => redirect(start + code)!.split("\n")[1];
+    expect(last("const f = (createElement) => createElement();")).toBe("const f = (createElement) => createElement();");
+    expect(last("const f = { createElement: 1 }, g = createElement;")).toBe("const f = { createElement: 1 }, g = createElement;");
+    expect(last("{ const createElement = f; createElement(); }")).toBe("{ const createElement = f; createElement(); }");
   });
 
   it.each([
@@ -51,6 +66,7 @@ describe("redirectCreateElement()", () => {
     ["a comment", '// import { createElement } from "react";'],
     ["a string", "const code = 'import { createElement } from \"react\"';"],
     ["a DOM call", 'import React from "react";\ndocument.createElement("p");'],
+    ["a call written in two lines", 'import React from "react";\nReact\n  .createElement("p");'],
     ["an assignment", 'import React from "react";\nReact.createElement = null;'],
     ["a shadowed name", 'import React from "react";\nexport const f = (React) => React.createElement("p");'],
     ["a destructured shadow", 'import React from "react";\nfunction f({ a: [React] }) { return React.createElement("p"); }'],
@@ -104,8 +120,8 @@ describe("hidesCreateElement()", () => {
   });
 });
 
-describe("functionsIn()", () => {
-  const parse = (source: string) => parseAst(source);
+describe("describeFile()", () => {
+  const describeCode = (code: string) => describeFile(code, parseAst(code));
   const print = (value: unknown) => fingerprint(String(value));
 
   it("knows every kind of component by its running code", () => {
@@ -118,7 +134,7 @@ describe("functionsIn()", () => {
       "const Late = class { render() { return 5; } };",
       "const wrap = (value) => value;",
     ];
-    const known = functionsIn(code.join("\n"), parse);
+    const known = describeCode(code.join("\n")).functions;
     const run = (source: string): unknown => new Function("wrap", `return ${source}`)((value: unknown) => value);
 
     expect(known).toHaveProperty([print(run("() => 1"))]);
@@ -138,19 +154,90 @@ describe("functionsIn()", () => {
     expect(print("() => 1")).not.toBe(print("() => 2"));
   });
 
-  it("tells which function holds every createElement call", () => {
-    const holders = (code: string) => {
-      const redirected = redirectCreateElement(code, "/app/A.jsx", parse)!;
-      return Object.values(functionsIn(redirected.code.slice(0, code.length), parse, redirected.calls));
-    };
-    const start = 'import React, { createElement as h } from "react";\n';
-    expect(holders(`${start}const A = () => [h("p"), React.createElement("b")]; const B = () => 1;`)).toEqual([true, false]);
-    expect(holders(`${start}const A = () => h("p"); const B = (x) => h(x);`)).toEqual([false, false]);
-    expect(holders(`${start}const A = () => h("p"); h("i");`)).toEqual([false]);
+  const jsx = (type: string, line: number) => `_jsxDEV(${type}, {}, void 0, false, { fileName: _f, lineNumber: ${line}, columnNumber: 1 }, this)`;
+  /** Names used by the function written as `source`, which must be in `code` as it is. */
+  const usesOf = (code: string, source: string) => describeCode(code).functions[fingerprint(source)];
+
+  it("follows the names of the file a function uses", () => {
+    const code = [
+      `const EMPTY = ${jsx('"p"', 1)};`,
+      `const inner = () => ${jsx('"p"', 2)};`,
+      `function outer() { return inner(); }`,
+      `const rows = [{ body: ${jsx('"p"', 5)} }, ${jsx('"p"', 6)}];`,
+      "const unused = 1;",
+      "const App = () => [EMPTY, outer(), rows[0], unused];",
+    ].join("\n");
+    const { parts, functions, imports } = describeCode(code);
+
+    expect(functions[fingerprint("() => [EMPTY, outer(), rows[0], unused]")]).toEqual(["EMPTY", "outer", "rows"]);
+    expect(parts.EMPTY).toEqual({ sites: ["1:1"], uses: [] });
+    expect(parts.outer).toEqual({ sites: [], uses: ["inner"] });
+    expect(parts.rows.sites).toEqual(["5:1", "6:1"]);
+    expect(parts).not.toHaveProperty("unused");
+    expect(imports).toEqual([]);
+  });
+
+  it("follows imports, and what is read from them", () => {
+    const code = [
+      'import { useState } from "react";',
+      'import { jsxDEV as _jsxDEV } from "react/jsx-dev-runtime";',
+      'import ui, { row, idle } from "./ui.jsx";',
+      'import * as all from "./all.jsx";',
+      "const App = () => { useState(); return [row(), ui.cell.big(), all[0], all.item]; };",
+    ].join("\n");
+    expect(usesOf(code, "() => { useState(); return [row(), ui.cell.big(), all[0], all.item]; }")).toEqual(["row", "ui.cell.big", "all", "all.item"]);
+    expect(describeCode(code).imports).toEqual(["row", "ui", "all"]);
+  });
+
+  it.each([
+    ["parameter", "(show) => show()"],
+    ["destructured parameter", "({ a: [show] }) => show()"],
+    ["rest parameter", "(...show) => show()"],
+    ["variable", "() => { const show = f; return show(); }"],
+    ["variable declared later", "() => { if (f) { var show = f; } return show(); }"],
+    ["function", "() => { return show(); function show() {} }"],
+    ["caught error", "() => { try { f(); } catch (show) { show(); } }"],
+    ["loop variable", "() => { for (const show of f) show(); }"],
+    ["property", "() => f.show()"],
+    ["key", "() => ({ show: 1 })"],
+    ["component it only renders", "() => _jsxDEV(show, {})"],
+    ["label", "() => { show: for (;;) break show; }"],
+  ])("does not take for a helper a %s with its name", (_name, source) => {
+    const code = `const show = () => ${jsx('"p"', 1)};\nconst f = [];\nconst App = ${source};`;
+    expect(usesOf(code, source)).toEqual([]);
+  });
+
+  it.each([
+    ["next to a scope that hides it", "() => { { const show = f; } return show(); }"],
+    ["in a parameter default", "(a = show()) => a"],
+    ["as a shorthand property", "() => ({ show })"],
+    ["as a computed key", "() => f[show]"],
+    ["as a prop", "() => _jsxDEV(f, { show: show })"],
+  ])("sees a helper used %s", (_name, source) => {
+    const code = `const show = () => ${jsx('"p"', 1)};\nconst f = [];\nconst App = ${source};`;
+    expect(usesOf(code, source)).toEqual(["show"]);
+  });
+
+  it("knows the methods of an object by their running code", () => {
+    const code = "const UI = { Title({ text }) { return text; }, async *Late() {} };";
+    const { UI } = new Function(`${code} return { UI };`)() as { UI: Record<string, unknown> };
+    const { functions } = describeCode(code);
+    expect(functions).toHaveProperty([print(UI.Title)]);
+    expect(functions).toHaveProperty([print(UI.Late)]);
+  });
+
+  it("keeps only what equal functions of a file have in common", () => {
+    const code = `import { row, cell } from "./ui.jsx";\nconst A = () => [row(), cell()];\nconst f = (row) => () => [row(), cell()];`;
+    expect(usesOf(code, "() => [row(), cell()]")).toEqual(["cell"]);
+  });
+
+  it("is not confused by names that every object has", () => {
+    expect(usesOf("const constructor = 1; const A = () => constructor;", "() => constructor")).toEqual([]);
   });
 
   it("finds the elements written in a function", () => {
     const code = '() => jsxDEV("p", {}, void 0, false, { fileName: _f, lineNumber: 3, columnNumber: 12 }, this)';
     expect([...sitesIn(code)]).toEqual(["3:12"]);
+    expect([...sitesIn('() => [_pagecrew0___("p"), _pagecrew12("b"), _pagecrewCreate("i")]')]).toEqual(["c0", "c12"]);
   });
 });

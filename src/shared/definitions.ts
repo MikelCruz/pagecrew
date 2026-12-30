@@ -36,8 +36,19 @@ export function fingerprint(code: string): string {
 /** Position of an element in its source file. */
 export const siteOf = (line: unknown, column: unknown): string => `${line}:${column}`;
 
-/** Positions of the elements written in a function, which compilers leave in its code. */
-export function sitesIn(code: string): Set<string> {
-  const found = code.matchAll(/lineNumber:\s*(\d+),\s*columnNumber:\s*(\d+)/g);
-  return new Set(Array.from(found, ([, line, column]) => siteOf(line, column)));
+/** What the plugin calls instead of `createElement`: its name is the position of the call. */
+export const CALL = "_pagecrew";
+
+export interface Site {
+  site: string;
+  /** Where it is in the code that runs. */
+  index: number;
 }
+
+/** The elements written in some code, in order. Compilers leave the position of each one there. */
+export function findSites(code: string): Site[] {
+  const found = code.matchAll(/lineNumber:\s*(\d+),\s*columnNumber:\s*(\d+)|\b_pagecrew(\d+)_*\b/g);
+  return Array.from(found, ({ 1: line, 2: column, 3: call, index }) => ({ site: call ? `c${call}` : siteOf(line, column), index }));
+}
+
+export const sitesIn = (code: string): Set<string> => new Set(findSites(code).map(({ site }) => site));

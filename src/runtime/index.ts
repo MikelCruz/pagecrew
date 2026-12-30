@@ -3,7 +3,7 @@
 import { Fragment, jsxDEV as createJsx } from "react/jsx-dev-runtime";
 import { siteOf } from "../shared/definitions";
 import { rememberMemo } from "../shared/memos";
-import { type OriginStore, type Owner, STORE_KEY } from "../shared/origin";
+import { type OriginStore, type Owner, type Part, STORE_KEY } from "../shared/origin";
 
 export interface ReactElement {
   type: unknown;
@@ -93,12 +93,14 @@ export function createElementIn(
   file: string,
   createElement: (...args: unknown[]) => ReactElement,
   args: ArrayLike<unknown>,
+  site?: string,
 ): ReactElement {
   const element = createElement(...Array.from(args));
   store.count += 1;
   try {
     note(element, file);
     store.created.add(element.props);
+    if (site) store.sites.set(element.props, site);
   } catch {
     // Same as above.
   }
@@ -109,11 +111,24 @@ export function createElementIn(
  * Called by every version of an app file with the fingerprints of its functions. Those of older
  * versions are kept: a component may still be on the page with them.
  */
-export function defineFile(file: string, functions: Record<string, boolean>, hidden: boolean): void {
-  for (const [print, holdsCalls] of Object.entries(functions)) {
+export function defineFile(
+  file: string,
+  { functions, parts }: { functions: Record<string, string[]>; parts: Record<string, Part> },
+  imports: Record<string, () => unknown>,
+  hidden: boolean,
+): void {
+  const readImport = (name: string): unknown => {
+    try {
+      return imports[name]?.();
+    } catch {
+      return undefined; // Modules can import each other, and this one may not have run yet.
+    }
+  };
+  for (const [print, uses] of Object.entries(functions)) {
+    const definition = { uses, parts, readImport };
     const files = store.definitions.get(print);
-    if (files) files.set(file, holdsCalls);
-    else store.definitions.set(print, new Map([[file, holdsCalls]]));
+    if (files) files.set(file, definition);
+    else store.definitions.set(print, new Map([[file, definition]]));
   }
   if (hidden) store.hidden.add(file);
   else store.hidden.delete(file);

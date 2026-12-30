@@ -1,4 +1,5 @@
-import { fingerprint } from "../shared/definitions";
+import { CALL, findSites, fingerprint } from "../shared/definitions";
+import type { Part } from "../shared/origin";
 import { ORIGIN_IMPORT } from "./origin";
 
 /** What this needs from the ESTree nodes that Rollup and Rolldown return. */
@@ -64,31 +65,28 @@ function takesCreateElement(pattern: Node): boolean {
   });
 }
 
-/** Whether a node declares a name for the code inside it. */
-function declares(node: Node, name: string): boolean {
-  const binds = (pattern: unknown) => boundNames(pattern).includes(name);
-  const isDeclaredBy = (statement: unknown): boolean =>
-    isNode(statement) &&
-    (statement.type === "VariableDeclaration"
-      ? (statement.declarations as Node[]).some(({ id }) => binds(id))
-      : /^(Function|Class)Declaration$/.test(statement.type) && binds(statement.id));
+/** Names a node declares for the code inside it. */
+function declaredBy(node: Node): string[] {
+  const inStatement = (statement: unknown): string[] => {
+    if (!isNode(statement)) return [];
+    if (statement.type === "VariableDeclaration") return (statement.declarations as Node[]).flatMap(({ id }) => boundNames(id));
+    return /^(Function|Class)Declaration$/.test(statement.type) ? boundNames(statement.id) : [];
+  };
 
-  if (/Function/.test(node.type)) return binds(node.id) || (node.params as unknown[]).some(binds) || hasVar(node.body, name);
-  if (node.type === "ClassExpression") return binds(node.id);
-  if (node.type === "CatchClause") return binds(node.param);
-  if (node.type === "BlockStatement" || node.type === "StaticBlock") return (node.body as unknown[]).some(isDeclaredBy);
-  if (node.type === "SwitchStatement") return (node.cases as Node[]).some((item) => (item.consequent as unknown[]).some(isDeclaredBy));
-  return isDeclaredBy(node.init) || isDeclaredBy(node.left); // Loops.
+  if (/Function/.test(node.type)) return [...boundNames(node.id), ...(node.params as unknown[]).flatMap(boundNames), ...varsIn(node.body)];
+  if (node.type === "ClassExpression") return boundNames(node.id);
+  if (node.type === "CatchClause") return boundNames(node.param);
+  if (node.type === "BlockStatement" || node.type === "StaticBlock") return (node.body as unknown[]).flatMap(inStatement);
+  if (node.type === "SwitchStatement") return (node.cases as Node[]).flatMap((item) => (item.consequent as unknown[]).flatMap(inStatement));
+  return [...inStatement(node.init), ...inStatement(node.left)]; // Loops.
 }
 
-/** Whether a function body has a `var` with this name, at any depth. */
-function hasVar(node: unknown, name: string): boolean {
-  if (Array.isArray(node)) return node.some((child) => hasVar(child, name));
-  if (!isNode(node) || /Function/.test(node.type)) return false;
-  if (node.type === "VariableDeclaration" && node.kind === "var") {
-    if ((node.declarations as Node[]).some(({ id }) => boundNames(id).includes(name))) return true;
-  }
-  return Object.values(node).some((child) => hasVar(child, name));
+/** Names a function body declares with `var`, at any depth. */
+function varsIn(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(varsIn);
+  if (!isNode(node) || /Function/.test(node.type)) return [];
+  const own = node.type === "VariableDeclaration" && node.kind === "var" ? (node.declarations as Node[]).flatMap(({ id }) => boundNames(id)) : [];
+  return [...own, ...Object.values(node).flatMap(varsIn)];
 }
 
 /**
@@ -112,7 +110,7 @@ export function hidesCreateElement(code: string, parse: (code: string) => unknow
       if (!isNode(value)) return false;
       if (value.type === "ParenthesizedExpression") return isReact(value.expression);
       const name = value.name as string;
-      return value.type === "Identifier" && reacts.has(name) && !inside.some((scope) => declares(scope, name));
+      return value.type === "Identifier" && reacts.has(name) && !inside.some((scope) => declaredBy(scope).includes(name));
     };
     if (node.type === "VariableDeclarator" && isReact(node.init) && takesCreateElement(node.id as Node)) return true;
     if (/^Assignment/.test(node.type) && isReact(node.right) && takesCreateElement(node.left as Node)) return true;
@@ -123,29 +121,122 @@ export function hidesCreateElement(code: string, parse: (code: string) => unknow
   return (program.body as Node[]).some((node) => search(node, []));
 }
 
-/**
- * Fingerprints of the functions and classes of a file, each with whether it holds all these
- * calls. Works on the code the browser will get.
- */
-export function functionsIn(
-  code: string,
-  parse: (code: string) => unknown,
-  calls: number[] = [],
-): Record<string, boolean> {
-  const functions: Record<string, boolean> = {};
-  visit(parse(code) as Node, ({ type, start, end }) => {
-    if (!/^(Function|ArrowFunction|Class)(Declaration|Expression)$/.test(type)) return;
-    const print = fingerprint(code.slice(start, end));
-    const holdsCalls = calls.length > 0 && calls.every((call) => start <= call && call < end);
-    functions[print] = holdsCalls && functions[print] !== false; // Two equal functions prove nothing.
-  });
-  return functions;
+interface Reference {
+  start: number;
+  name: string;
+  /** With the properties read from it, such as `ui.row`. */
+  path: string;
 }
 
-export interface Redirected {
-  code: string;
-  /** Where the file uses `createElement`. */
-  calls: number[];
+/** Where a file uses some of its top-level names, in order and minding scopes. */
+function referencesTo(names: ReadonlySet<string>, program: Node): Reference[] {
+  const found: Reference[] = [];
+  const scopes: Set<string>[] = [];
+  const search = (node: Node, path: string): void => {
+    if (node.type === "ImportDeclaration" || node.type === "MetaProperty") return;
+    if (node.type === "Identifier") {
+      const name = node.name as string;
+      if (names.has(name) && !scopes.some((scope) => scope.has(name))) found.push({ start: node.start, name, path: name + path });
+      return;
+    }
+    const isMember = node.type === "MemberExpression" && !node.computed && (node.property as Node).type === "Identifier";
+    if (isMember) return search(node.object as Node, `.${(node.property as Node).name}${path}`);
+
+    const declared = node.type === "Program" ? [] : declaredBy(node);
+    if (declared.length > 0) scopes.push(new Set(declared));
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "label" || (key === "key" && !node.computed)) continue; // Not a variable.
+      for (const child of Array.isArray(value) ? value : [value]) if (isNode(child)) search(child, "");
+    }
+    if (declared.length > 0) scopes.pop();
+  };
+  search(program, "");
+  return found.sort((a, b) => a.start - b.start);
+}
+
+/** The part of a sorted list that is inside a node. */
+function inside<T>(list: T[], positionOf: (item: T) => number, { start, end }: Node): T[] {
+  const firstFrom = (position: number) => {
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (positionOf(list[middle]) < position) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  return list.slice(firstFrom(start), firstFrom(end));
+}
+
+/** Modules whose functions make no element of the app. */
+const isReactModule = (name: string): boolean => name === "react" || /jsx-(dev-)?runtime/.test(name);
+
+export interface FileDescription {
+  /** Fingerprint of each function and class, with the top-level names it uses. */
+  functions: Record<string, string[]>;
+  /** What is under the top-level names of the file. */
+  parts: Record<string, Part>;
+  /** Imports that some function or part uses. */
+  imports: string[];
+}
+
+/**
+ * Describes what each function of a file may show without being given anything. `code` is what
+ * the browser will get, and `program` a tree with the same positions.
+ */
+export function describeFile(code: string, tree: unknown): FileDescription {
+  const program = tree as Node;
+  const imported = new Set<string>();
+  const tops = new Map<string, Node>();
+  for (const statement of program.body as Node[]) {
+    if (statement.type === "ImportDeclaration") {
+      if (isReactModule((statement.source as unknown as { value: string }).value)) continue;
+      for (const { local } of statement.specifiers as Node[]) imported.add((local as Node).name as string);
+    }
+    const node = isNode(statement.declaration) ? statement.declaration : statement;
+    if (/^(Function|Class)Declaration$/.test(node.type)) for (const name of boundNames(node.id)) tops.set(name, node);
+    if (node.type !== "VariableDeclaration") continue;
+    for (const { id, init } of node.declarations as Node[]) if (isNode(init)) for (const name of boundNames(id)) tops.set(name, init);
+  }
+
+  // The first argument of these is only a component to show, which paints its own elements.
+  const shown = new Set<number>();
+  visit(program, ({ type, callee, arguments: args }) => {
+    if (type !== "CallExpression") return;
+    const name = ((callee as Node).property as Node | undefined)?.name ?? (callee as Node).name;
+    let first = (args as Node[])[0];
+    if (!/jsxDEV$|^createElement$/.test(String(name)) || !first) return;
+    while (first.type === "MemberExpression") first = first.object as Node;
+    shown.add(first.start);
+  });
+  const references = referencesTo(new Set([...imported, ...tops.keys()]), program).filter(({ start }) => !shown.has(start));
+  const sites = findSites(code);
+
+  const usesOf = (node: Node): string[] => [
+    ...new Set(inside(references, ({ start }) => start, node).map(({ name, path }) => (imported.has(name) ? path : name))),
+  ];
+  const parts: Record<string, Part> = {};
+  for (const [name, node] of tops) {
+    const part = { sites: inside(sites, ({ index }) => index, node).map(({ site }) => site), uses: usesOf(node) };
+    if (part.sites.length > 0 || part.uses.length > 0) parts[name] = part;
+  }
+  const isUseful = (path: string) => imported.has(path.split(".")[0]) || Object.hasOwn(parts, path);
+
+  const functions: Record<string, string[]> = {};
+  visit(program, (node) => {
+    // What a method of an object is as a function starts at its name.
+    if (!/^(Function|ArrowFunction|Class)(Declaration|Expression)$/.test(node.type) && !(node.type === "Property" && node.method)) return;
+    const print = fingerprint(code.slice(node.start, node.end));
+    const uses = usesOf(node).filter(isUseful);
+    // The same code may mean something else in another scope: only what both use is certain.
+    functions[print] = Object.hasOwn(functions, print) ? functions[print].filter((path) => uses.includes(path)) : uses;
+  });
+  for (const part of Object.values(parts)) part.uses = part.uses.filter(isUseful);
+
+  const used = [...Object.values(functions), ...Object.values(parts).map(({ uses }) => uses)].flat();
+  const names = used.map((path) => path.split(".")[0]).filter((name) => imported.has(name));
+  return { functions, parts, imports: [...new Set(names)] };
 }
 
 /**
@@ -153,12 +244,14 @@ export interface Redirected {
  * runtime when a key comes after a spread. Works on compiled code and returns undefined when
  * there is nothing to change. Every remaining character keeps its line and column, so the
  * source map of the input is still right.
+ *
+ * Each call gets a function of its own when the name fits, to tell which call made an element.
  */
 export function redirectCreateElement(
   code: string,
   file: string,
   parse: (code: string) => unknown,
-): Redirected | undefined {
+): string | undefined {
   if (!code.includes("createElement")) return;
   const program = parse(code) as Node;
 
@@ -169,7 +262,6 @@ export function redirectCreateElement(
   };
 
   const names: string[] = [];
-  const calls: number[] = [];
   const reacts = new Set<string>();
   for (const node of program.body as Node[]) {
     if (!importsReact(node)) continue;
@@ -200,24 +292,30 @@ export function redirectCreateElement(
       if (node.type === "MemberExpression" && !node.computed && !written.has(node)) reads.push(node);
     });
   }
-  let members = false;
-  for (const read of reads) {
-    const object = read.object as Node;
-    if (object.type !== "Identifier" || !reacts.has(object.name as string)) continue;
-    if ((read.property as Node).name !== "createElement") continue;
-    replace(read.start, read.end, CREATE);
-    calls.push(read.start);
-    members = true;
-  }
-  if (members) names.push(CREATE);
-  if (names.length === 0) return;
+  const members = reads.filter(({ object, property, start, end }) => {
+    if (/[\r\n]/.test(code.slice(start, end))) return false; // No name would keep its lines.
+    const { type, name } = object as Node;
+    return type === "Identifier" && reacts.has(name as string) && (property as Node).name === "createElement";
+  });
+  if (names.length === 0 && members.length === 0) return;
 
-  for (const statement of program.body as Node[]) {
-    if (importsReact(statement)) continue;
-    visit(statement, (node) => {
-      if (node.type === "Identifier" && names.includes(node.name as string)) calls.push(node.start);
-    });
-  }
+  const direct = new Set(referencesTo(new Set(names), program).map(({ start }) => start));
+  const taken = new Set(members);
+  const calls: string[] = [];
+  visit(program, ({ type, callee }) => {
+    if (type !== "CallExpression") return;
+    const called = callee as Node;
+    if (!taken.has(called) && !(called.type === "Identifier" && direct.has(called.start))) return;
+    // With the same length, because Vite may print the file again and lose any space added.
+    const length = called.end - called.start;
+    const name = `${CALL}${calls.length}`.padEnd(length, "_");
+    if (name.length > length) return;
+    replace(called.start, called.end, name);
+    taken.delete(called);
+    calls.push(name);
+  });
+  for (const { start, end } of taken) replace(start, end, CREATE);
+  if (taken.size > 0) names.push(CREATE);
 
   // Imports and functions are hoisted, so the end of the file is early enough.
   const wrappers = names.map(
@@ -227,6 +325,9 @@ export function redirectCreateElement(
     `import { createElement as _pagecrewRaw } from "react";`,
     `import { createElementIn as _pagecrewIn } from ${JSON.stringify(ORIGIN_IMPORT)};`,
     ...wrappers,
+    ...calls.map(
+      (name, index) => `function ${name}() { return _pagecrewIn(${JSON.stringify(file)}, _pagecrewRaw, arguments, "c${index}"); }`,
+    ),
   ];
-  return { code: [output, ...added, ""].join("\n"), calls };
+  return [output, ...added, ""].join("\n");
 }

@@ -70,10 +70,29 @@ describe("app files", () => {
     const source = 'export const A = () => null;';
     const output = transform("/app/src/A.jsx", false, source)!.code;
     expect(output.startsWith(`${source}\n`)).toBe(true);
-    expect(output).toMatch(/_pagecrewDefine\("\/app\/src\/A.jsx", \{"[\w.]+":false\}, false\);/);
+    expect(output).toMatch(/_pagecrewDefine\("\/app\/src\/A.jsx", \{"functions":\{"[\w.]+":\[\]\},"parts":\{\}\}, \{  \}, false\);/);
     parseAst(output);
     const hides = 'import React from "react";\nconst { createElement } = React;';
-    expect(transform("/app/src/A.jsx", false, hides)!.code).toContain("{}, true);");
+    expect(transform("/app/src/A.jsx", false, hides)!.code).toContain("{  }, true);");
+  });
+
+  it("give a way to read each import they use", () => {
+    const source = 'import { row, idle } from "./row.jsx";\nexport const A = () => row();';
+    const output = transform("/app/src/A.jsx", false, source)!.code;
+    expect(output).toContain("{ row: () => row }, false);");
+    parseAst(output);
+  });
+
+  it("are left alone when something else than the module is asked for", () => {
+    for (const query of ["raw", "url", "worker", "part=1", "t=1&raw", "import&raw"]) expect(transform(`/app/src/A.jsx?${query}`)).toBeUndefined();
+    for (const query of ["t=1", "import", "v=1a&t=1"]) expect(transform(`/app/src/A.jsx?${query}`)).toBeDefined();
+  });
+
+  it("can have another extension if they have compiled JSX", () => {
+    const source = 'import { jsxDEV as _jsxDEV } from "react/jsx-dev-runtime";\nexport const A = () => _jsxDEV("p", {});';
+    expect(transform("/app/src/page.mdx", false, source)?.code).toContain('_pagecrewDefine("/app/src/page.mdx"');
+    expect(transform("\0virtual", false, source)).toBeUndefined();
+    expect(transform("/app/node_modules/lib/index.js", false, source)).toBeUndefined();
   });
 
   it("have createElement redirected in browser components, and the source map is kept", () => {

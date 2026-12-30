@@ -2,6 +2,7 @@ import { memoSuspects } from "../shared/memos";
 import { type OriginStore, sameOwner, STORE_KEY } from "../shared/origin";
 import { COMPONENTS, ELEMENTS, type Fiber, HOSTS, isHidden, MEMO, PROVIDER, SIMPLE_MEMO } from "./fiber";
 import { findPainted, type Painted, Received } from "./painted";
+import { Code } from "./written";
 
 /** The elements of one appearance of a file on the page. */
 export type Group = Element[];
@@ -152,10 +153,11 @@ function group(matches: Match[]): Group[] {
   return [...groups.values()];
 }
 
-function resolveAbsolute(store: OriginStore, file: string): Group[] {
+function resolveAbsolute(store: OriginStore, file: string, isLastTry = false): Group[] {
   if (store.hidden.has(file)) return [];
   const matches: Match[] = [];
-  const received = new Received();
+  const received = new Received(isLastTry ? 0 : undefined);
+  const code = new Code(store);
   const lost: Visit[] = [];
   /** What is below a match, where only the content its component received is left to search. */
   const covered = new Map<Visit, Match>();
@@ -167,7 +169,7 @@ function resolveAbsolute(store: OriginStore, file: string): Group[] {
       return !HOSTS.has(fiber.tag);
     }
     if (origin === file && fiber.tag !== PROVIDER) {
-      const found: Match = { ...visited, painted: findPainted(store, fiber, file, received) };
+      const found: Match = { ...visited, painted: findPainted(store, fiber, file, received, code) };
       matches.push(found);
       covered.set(visited, found);
       return found.painted !== undefined && found.painted.received.size > 0;
@@ -175,6 +177,9 @@ function resolveAbsolute(store: OriginStore, file: string): Group[] {
     if (isLostFor(store, visited, file)) lost.push(visited);
     return true;
   });
+
+  // Trust no search then, or the answer would depend on which ones came first.
+  if (received.exceeded && !isLastTry) return resolveAbsolute(store, file, true);
 
   // Any lost element that could be from this file makes the whole answer uncertain.
   const instances = new Set(matches.map(({ instance }) => instance));

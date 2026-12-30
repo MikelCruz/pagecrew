@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Plugin } from "vite";
-import { functionsIn, hidesCreateElement, redirectCreateElement } from "./elements";
+import { describeFile, hidesCreateElement, redirectCreateElement } from "./elements";
 import { CLIENT_ID, ORIGIN_ID, ORIGIN_IMPORT } from "./origin";
 
 const apply: Plugin["apply"] = (_config, { command, isPreview }) =>
@@ -38,19 +38,22 @@ export default function pagecrew(): Plugin[] {
       enforce: "post", // After JSX is compiled, before Vite resolves the imports.
       apply,
       transform(code, id, options) {
-        const file = id.split("?")[0];
-        if (options?.ssr || !/\.[jt]sx$/.test(file) || file.includes("/node_modules/")) return;
+        const [file, query] = id.split("?");
+        // Other queries ask for something else about the file, such as its text.
+        if (options?.ssr || !/^((t|v|import)(=[^&]*)?(&|$))*$/.test(query ?? "")) return;
+        if (file.startsWith("\0") || file.includes("/node_modules/")) return;
+        if (!/\.[jt]sx$/.test(file) && !code.includes("jsxDEV(")) return; // MDX, for example.
         let program: unknown;
         const parse = (source: string) => (program ??= this.parse(source));
         const hidden = hidesCreateElement(code, parse);
-        const redirected = redirectCreateElement(code, file, parse);
-        const output = redirected?.code ?? code;
+        const output = redirectCreateElement(code, file, parse) ?? code;
         // What was redirected keeps its place, so the tree of the input is still right.
-        const functions = functionsIn(output, () => parse(code), redirected?.calls);
+        const { imports, ...description } = describeFile(output, parse(code));
+        const readers = imports.map((name) => `${name}: () => ${name}`).join(", ");
         // At the end, so the source map is still right too.
         const added = [
           `import { defineFile as _pagecrewDefine } from ${JSON.stringify(ORIGIN_IMPORT)};`,
-          `_pagecrewDefine(${JSON.stringify(file)}, ${JSON.stringify(functions)}, ${hidden});`,
+          `_pagecrewDefine(${JSON.stringify(file)}, ${JSON.stringify(description)}, { ${readers} }, ${hidden});`,
         ];
         return { code: [output, ...added, ""].join("\n"), map: null };
       },

@@ -1,8 +1,9 @@
 // What an element of a file paints, without what its component only received.
-import { fingerprint, sitesIn } from "../shared/definitions";
 import { sameProps } from "../shared/memos";
-import { type OriginStore, type Owner, sameOwner } from "../shared/origin";
+import { type OriginStore, sameOwner } from "../shared/origin";
 import { COMPONENTS, ELEMENTS, type Fiber, HOSTS, isHidden, MEMO, SIMPLE_MEMO } from "./fiber";
+import { asElement, type GivenElement, read, valuesOf } from "./values";
+import type { Code } from "./written";
 
 export interface Painted {
   elements: Element[];
@@ -10,35 +11,37 @@ export interface Painted {
   received: Set<Fiber>;
 }
 
-interface GivenElement {
-  type: unknown;
-  props: object;
-  _owner?: Owner | null;
-}
-
 /** Everything inside the props of a component. */
 interface Given {
   elements: GivenElement[];
   props: Set<object>;
-  /** Types of the elements, and names of the components among them. */
+  /** Types of the elements, and names of the components among them: a clone has the same. */
   types: Set<unknown>;
-  /** Elements by what their props hold, once needed. */
+  functions: Set<unknown>;
+  /** Elements by what their props hold, once needed: a memo may keep props equal to these. */
   byContent?: Map<string, GivenElement[]>;
   /** Numbers for the objects in those props. */
   ids?: Map<unknown, number>;
-  /** Whether it holds something the component could call to paint, or that cannot be searched. */
-  canPaint: boolean;
   /** False when there was too much to look through. */
   complete: boolean;
 }
 
-/** Values to look at in one search of the page. */
-const LIMIT = 200_000;
+/** Values to look at to resolve one file: each row of a list may hold all the data of the page. */
+const LIMIT = 100_000;
 
 /** What the components of the page received, while a file is being resolved. */
 export class Received {
   readonly #found = new Map<object | undefined, Given>();
-  #left = LIMIT;
+  #left: number;
+
+  constructor(limit = LIMIT) {
+    this.#left = limit;
+  }
+
+  /** Whether the limit was reached, so which searches are complete depends on their order. */
+  get exceeded(): boolean {
+    return this.#left < 0;
+  }
 
   /** Each props object is searched once: many elements can have the same creator. */
   of(props: object | undefined): Given {
@@ -48,70 +51,40 @@ export class Received {
   }
 
   #search(props: object | undefined): Given {
-    const given: Given = { elements: [], props: new Set(), types: new Set(), canPaint: false, complete: true };
+    const given: Given = { elements: [], props: new Set(), types: new Set(), functions: new Set(), complete: true };
+    if (!props) return given;
     const seen = new Set<unknown>();
-    const inElements: unknown[] = [];
-
-    const look = (values: Iterable<unknown>, isInElement: boolean): void => {
-      const pending = [values];
-      for (let values = pending.pop(); values; values = pending.pop()) {
-        for (const value of values) {
-          this.#left -= 1;
-          if (this.#left < 0) {
-            given.complete = false;
-            given.canPaint = true;
-            return;
-          }
-          // The component cannot get at what is inside an element, as a rule.
-          if (typeof value === "function" && !isInElement) given.canPaint = true;
-          if (typeof value !== "object" || value === null || seen.has(value)) continue;
-          seen.add(value);
-          const element = asElement(value);
-          if (element) {
-            given.elements.push(element);
-            given.props.add(element.props);
-            given.types.add(element.type);
-            if (typeof element.type !== "string") given.types.add(nameOf(element.type));
-            inElements.push(...Object.values(element.props));
-            continue;
-          }
-          const inner = valuesOf(value);
-          if (inner) pending.push(inner);
-          else if (!isInElement) given.canPaint = true;
-        }
+    const pending = [valuesOf(props)];
+    for (let values = pending.at(-1); values; values = pending.at(-1)) {
+      let next: IteratorResult<unknown, void>;
+      try {
+        next = values.next();
+      } catch {
+        next = { done: true, value: undefined }; // A revoked proxy.
       }
-    };
-    if (props) look(Object.values(props), false);
-    // Last, so what is also outside of an element counts as such.
-    while (inElements.length > 0) look(inElements.splice(0), true);
+      if (next.done) {
+        pending.pop();
+        continue;
+      }
+      this.#left -= 1;
+      if (this.#left < 0) {
+        given.complete = false;
+        return given;
+      }
+      const { value } = next;
+      if (typeof value === "function") given.functions.add(value);
+      if (typeof value !== "object" || value === null || seen.has(value)) continue;
+      seen.add(value);
+      const element = asElement(value);
+      if (element) {
+        given.elements.push(element);
+        given.props.add(element.props);
+        given.types.add(element.type);
+        if (typeof element.type !== "string") given.types.add(nameOf(element.type));
+      }
+      pending.push(valuesOf(element?.props ?? value));
+    }
     return given;
-  }
-}
-
-/** Reads a property of an object of the app, without running its getters. */
-const read = (value: object, name: string): unknown => Object.getOwnPropertyDescriptor(value, name)?.value;
-
-function asElement(value: object): GivenElement | undefined {
-  try {
-    const props = read(value, "props");
-    if (typeof read(value, "$$typeof") !== "symbol" || typeof props !== "object" || props === null) return undefined;
-    return { type: read(value, "type"), props, _owner: read(value, "_owner") as Owner | null };
-  } catch {
-    return undefined; // For example, a revoked proxy.
-  }
-}
-
-/** What an object holds, or undefined if only running code of the app would tell. */
-function valuesOf(value: object): Iterable<unknown> | undefined {
-  try {
-    if (Array.isArray(value) || value instanceof Set) return [...value];
-    if (value instanceof Map) return [...value.values()];
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) return undefined;
-    const properties = Object.values(Object.getOwnPropertyDescriptors(value));
-    return properties.some(({ get }) => get) ? undefined : properties.map((property) => property.value);
-  } catch {
-    return undefined;
   }
 }
 
@@ -127,10 +100,9 @@ function contentOf(props: object, ids: Map<unknown, number>): string {
 
 /** Name of a component, which a hot update keeps while it replaces the function. */
 function nameOf(type: unknown): unknown {
-  if (typeof type === "function") return (type as { displayName?: string }).displayName || type.name;
+  if (typeof type === "function") return read(type, "displayName") || read(type, "name");
   if (typeof type !== "object" || type === null) return undefined;
-  const { type: inner, render } = type as { type?: unknown; render?: unknown };
-  return nameOf(inner ?? render);
+  return nameOf(read(type, "type") ?? read(type, "render"));
 }
 
 /** Whether an element could be a copy of one of those received. */
@@ -158,48 +130,11 @@ function isKept(given: Given, { type, elementType, memoizedProps, _debugOwner }:
   );
 }
 
-interface Definition {
-  print: string;
-  sites: Set<string>;
-}
-
-const definitions = new WeakMap<object, Definition>();
-
-/** The code of a component, also inside `memo` or `forwardRef`. */
-function definitionOf(type: unknown): Definition | undefined {
-  if (typeof type === "object" && type !== null) {
-    const { type: inner, render } = type as { type?: unknown; render?: unknown };
-    return definitionOf(inner ?? render);
-  }
-  if (typeof type !== "function") return undefined;
-  let definition = definitions.get(type);
-  if (!definition) {
-    const code = Function.prototype.toString.call(type);
-    definitions.set(type, (definition = { print: fingerprint(code), sites: sitesIn(code) }));
-  }
-  return definition;
-}
-
-/** Whether the code of an element is inside the code of a component. */
-function isWrittenIn(store: OriginStore, component: Fiber, props: object, origin: string): boolean {
-  const definition = definitionOf(component.type);
-  const holdsCalls = definition && store.definitions.get(definition.print)?.get(origin);
-  if (!definition || holdsCalls === undefined) return false;
-  const site = store.sites.get(props);
-  return site === undefined ? holdsCalls : definition.sites.has(site);
-}
-
-/** Whether a component is from an app file, where every element of its own has a known origin. */
-function isFromApp(store: OriginStore, component: Fiber): boolean {
-  const definition = definitionOf(component.type);
-  return definition !== undefined && store.definitions.has(definition.print);
-}
-
 /**
  * The outermost DOM elements an element of a file paints. Undefined when some of them could
- * be content that the component creating it had received, and nothing proves it.
+ * XX
  */
-export function findPainted(store: OriginStore, match: Fiber, file: string, received: Received): Painted | undefined {
+export function findPainted(store: OriginStore, match: Fiber, file: string, received: Received, code: Code): Painted | undefined {
   const painted: Painted = { elements: [], received: new Set() };
   const creator = match._debugOwner ?? null;
   const given = () => received.of(store.received.get(match.memoizedProps as object));
@@ -216,19 +151,27 @@ export function findPainted(store: OriginStore, match: Fiber, file: string, rece
       // A memo that skips its render keeps the props of an earlier element.
       if (fiber.tag === SIMPLE_MEMO && isKept(given(), fiber)) return owner ? "received" : "unknown";
       // From another component, but not in these props: kept from earlier ones, or from a context.
-      if (owner) return "unknown";
+      if (owner || !given().complete) return "unknown";
     }
 
     const origin = store.props.get(props);
     if (origin === file) return "own";
-    if (origin !== undefined && maker && isWrittenIn(store, maker, props, origin)) return "own";
-    // It could be a copy of something received.
-    const isLost = origin === undefined || store.created.has(props);
-    if (isLost && (!given().complete || looksReceived(given(), fiber))) return "unknown";
-    // Or what a received function returned. Elements of a library have no origin, so they get
-    // the benefit of the doubt; those of an app component would have one.
-    const isForeign = origin !== undefined || byCreator || (maker && isFromApp(store, maker));
-    return isForeign && given().canPaint ? "unknown" : "own";
+    if (origin !== undefined) {
+      // Written elsewhere, so it needs proof. An element made out of any component has no owner.
+      const showers = maker ? [maker] : byCreator ? [creator as Fiber] : [creator as Fiber | null, ...above];
+      if (showers.some((shower) => shower && code.holds(shower.type, props))) return "own";
+      if (!showers.some((shower) => shower && code.reaches(shower.type, props))) return "unknown";
+      // Unless a function that was received makes it too.
+      return given().complete && ![...given().functions].some((value) => code.reaches(value, props)) ? "own" : "unknown";
+    }
+
+    // From a library, a clone, or createElement in a file that is not transformed.
+    if (byCreator || !given().complete || looksReceived(given(), fiber)) return "unknown";
+    const shower = maker ?? above.at(-1);
+    if (!shower || !code.isFromApp(shower.type)) return "own";
+    // An app component made it by calling somebody else, or cloned what the file put inside it.
+    const like = received.of(shower.memoizedProps ?? undefined).elements.filter(({ type }) => type === fiber.type || type === fiber.elementType);
+    return like.length > 0 && like.every((element) => store.props.get(element.props) === file) ? "own" : "unknown";
   };
 
   /** Returns false when the answer is not certain. */

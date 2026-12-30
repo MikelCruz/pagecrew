@@ -4,6 +4,24 @@ export interface Owner {
   pendingProps?: unknown;
 }
 
+/** What a file holds under one of its top-level names. */
+export interface Part {
+  /** Elements written there. */
+  sites: string[];
+  /** Other names it uses, of this file or imported. Those imported may be paths, such as `ui.row`. */
+  uses: string[];
+}
+
+/** A function of a file. */
+export interface Definition {
+  /** Names it uses, as in `Part`. */
+  uses: string[];
+  /** The file it was in when it was defined. */
+  parts: Record<string, Part>;
+  /** Current value of an import, or undefined if its module has not run yet. */
+  readImport: (name: string) => unknown;
+}
+
 /** Lives in the browser at `globalThis[Symbol.for("pagecrew.origin")]`. */
 export interface OriginStore {
   /** Vite root, with "/". */
@@ -28,13 +46,10 @@ export interface OriginStore {
   memos: WeakMap<object, Map<string, object[] | "many">>;
   /** Props of each element, to the props of the component that created it. */
   received: WeakMap<object, object>;
-  /** Props of each element, to where it is in its file. Those made with createElement have none. */
+  /** Props of each element, to where it is in its file. Some made with createElement have none. */
   sites: WeakMap<object, string>;
-  /**
-   * Fingerprint of each function, to the files that define it. The value says whether it holds
-   * every createElement call of the file.
-   */
-  definitions: Map<string, Map<string, boolean>>;
+  /** Fingerprint of each function, to the files that define it. */
+  definitions: Map<string, Map<string, Definition>>;
   /** Files whose current version may create elements this cannot see. */
   hidden: Set<string>;
   /** Grows with every element, so the client knows when to look for new roots. */
