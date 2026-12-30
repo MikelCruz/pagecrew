@@ -43,73 +43,49 @@ import { store } from "./store.js";
 
 keep(paint);
 store.set(paint);
-const close = () => {};
+const close = location.search === "?close" ? () => {} : undefined;
 
 export default function Proof() {
   return (
     <Painter.Provider value={paint}>
       <ShowsPage value={page}>
         <div id="proof">
-          <div id="ChildHelper"><ChildHelper /></div>
-          <div id="ChildHelperClose"><ChildHelper close={close} /></div>
-          <div id="ChildLibrary"><ChildLibrary /></div>
-          <div id="ChildLibraryClose"><ChildLibrary close={close} /></div>
-          <div id="ClassMethod"><ClassMethod /></div>
-          <div id="ClassMethodClose"><ClassMethod close={close} /></div>
-          <div id="Clone"><Clone /></div>
-          <div id="CloneClose"><Clone close={close} /></div>
+          <div id="ChildHelper"><ChildHelper close={close} /></div>
+          <div id="ChildLibrary"><ChildLibrary close={close} /></div>
+          <div id="ClassMethod"><ClassMethod close={close} /></div>
+          <div id="Clone"><Clone close={close} /></div>
           <div id="ColumnBelow"><ColumnBelow><Column render={paint} /></ColumnBelow></div>
           <div id="ColumnLibrary"><ColumnLibrary><Column render={paint} /></ColumnLibrary></div>
           <div id="ColumnPassed"><ColumnPassed><Column render={paint} /></ColumnPassed></div>
           <div id="ColumnStrict"><ColumnStrict><Column render={paint} /></ColumnStrict></div>
-          <div id="Constant"><Constant /></div>
-          <div id="ConstantClose"><Constant close={close} /></div>
+          <div id="Constant"><Constant close={close} /></div>
           <div id="ContextBelow"><ContextBelow /></div>
           <div id="ContextPassed"><ContextPassed /></div>
-          <div id="EqualCode"><EqualCode /></div>
-          <div id="EqualCodeClose"><EqualCode close={close} /></div>
-          <div id="Helper"><Helper /></div>
-          <div id="HelperClose"><Helper close={close} /></div>
-          <div id="HelperTwice"><HelperTwice /></div>
-          <div id="HelperTwiceClose"><HelperTwice close={close} /></div>
-          <div id="ImportedChain"><ImportedChain /></div>
-          <div id="ImportedChainClose"><ImportedChain close={close} /></div>
-          <div id="ImportedConstant"><ImportedConstant /></div>
-          <div id="ImportedConstantClose"><ImportedConstant close={close} /></div>
-          <div id="ImportedHelper"><ImportedHelper /></div>
-          <div id="ImportedHelperClose"><ImportedHelper close={close} /></div>
-          <div id="ImportedHook"><ImportedHook /></div>
-          <div id="ImportedHookClose"><ImportedHook close={close} /></div>
-          <div id="ImportedMember"><ImportedMember /></div>
-          <div id="ImportedMemberClose"><ImportedMember close={close} /></div>
-          <div id="ImportedNamespace"><ImportedNamespace /></div>
-          <div id="ImportedNamespaceClose"><ImportedNamespace close={close} /></div>
-          <div id="KeyedFirst"><KeyedFirst /></div>
-          <div id="KeyedFirstClose"><KeyedFirst close={close} /></div>
-          <div id="KeyedSecond"><KeyedSecond /></div>
-          <div id="KeyedSecondClose"><KeyedSecond close={close} /></div>
+          <div id="EqualCode"><EqualCode close={close} /></div>
+          <div id="Helper"><Helper close={close} /></div>
+          <div id="HelperTwice"><HelperTwice close={close} /></div>
+          <div id="ImportedChain"><ImportedChain close={close} /></div>
+          <div id="ImportedConstant"><ImportedConstant close={close} /></div>
+          <div id="ImportedHelper"><ImportedHelper close={close} /></div>
+          <div id="ImportedHook"><ImportedHook close={close} /></div>
+          <div id="ImportedMember"><ImportedMember close={close} /></div>
+          <div id="ImportedNamespace"><ImportedNamespace close={close} /></div>
+          <div id="KeyedFirst"><KeyedFirst close={close} /></div>
+          <div id="KeyedSecond"><KeyedSecond close={close} /></div>
           <div id="LayoutUser"><LayoutUser /></div>
-          <div id="LibraryElement"><LibraryElement /></div>
-          <div id="LibraryElementClose"><LibraryElement close={close} /></div>
-          <div id="LibraryList"><LibraryList /></div>
-          <div id="LibraryListClose"><LibraryList close={close} /></div>
-          <div id="List"><List /></div>
-          <div id="ListClose"><List close={close} /></div>
-          <div id="Mode"><Mode /></div>
-          <div id="ModeClose"><Mode close={close} /></div>
+          <div id="LibraryElement"><LibraryElement close={close} /></div>
+          <div id="LibraryList"><LibraryList close={close} /></div>
+          <div id="List"><List close={close} /></div>
+          <div id="Mode"><Mode close={close} /></div>
           <div id="ModuleKept"><ModuleKept /></div>
-          <div id="ObjectMethod"><ObjectMethod /></div>
-          <div id="ObjectMethodClose"><ObjectMethod close={close} /></div>
+          <div id="ObjectMethod"><ObjectMethod close={close} /></div>
           <div id="PlainToMethod"><PlainToMethod render={paintPlain} /></div>
-          <div id="Routes"><Routes /></div>
-          <div id="RoutesClose"><Routes close={close} /></div>
+          <div id="Routes"><Routes close={close} /></div>
           <div id="SameHelper"><SameHelper render={sharedRow} /></div>
           <div id="SameName"><SameName render={paint} /></div>
-          <div id="State"><State /></div>
-          <div id="StateClose"><State close={close} /></div>
+          <div id="State"><State close={close} /></div>
           <div id="StoreKept"><StoreKept /></div>
-          <div id="Views"><Views /></div>
-          <div id="ViewsClose"><Views close={close} /></div>
+          <div id="Views"><Views close={close} /></div>
         </div>
       </ShowsPage>
     </Painter.Provider>

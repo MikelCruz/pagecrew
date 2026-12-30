@@ -95,9 +95,11 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
   await expect(page.locator("#functions")).toBeVisible();
   await judge("functions");
 
-  await warmUp(page, server, [PROOF]);
-  await expect(page.locator("#proof")).toBeVisible();
-  await judge("proof");
+  for (const [state, query] of [["proof", ""], ["proofClose", "?close"]] as const) {
+    await warmUp(page, server, [PROOF + query]);
+    await expect(page.locator("#proof")).toBeVisible();
+    await judge(state);
+  }
 
   const count = (outcome: string) => verdicts.filter((verdict) => verdict.outcome === outcome).length;
   const summary = {
