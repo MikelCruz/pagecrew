@@ -7,29 +7,31 @@ const CHECK = {
   checkVisibilityCSS: true,
   checkOpacity: true,
 };
+/** For what is out of view, where a scroll may reveal it: only what was hidden on purpose counts. */
+const CHECK_AWAY = { visibilityProperty: true, checkVisibilityCSS: true };
 
 /** Live declarations, so each element is asked for its own only once. */
 const styles = new WeakMap<Element, CSSStyleDeclaration>();
 
-function styleOf(element: Element): CSSStyleDeclaration {
+export function styleOf(element: Element): CSSStyleDeclaration {
   let style = styles.get(element);
   if (!style) styles.set(element, (style = getComputedStyle(element)));
   return style;
 }
 
-export function isSeen(element: Element): boolean {
+export function isSeen(element: Element, away = false): boolean {
   const style = styleOf(element);
   if (style.display === "contents") {
     // It has no box, so what is inside answers, or else what is around.
     if (style.visibility !== "visible") return false;
-    if (element.children.length > 0) return Array.from(element.children).some(isSeen);
+    if (element.children.length > 0) return Array.from(element.children).some((child) => isSeen(child, away));
     let around = element.parentElement;
     while (around && styleOf(around).display === "contents") around = around.parentElement;
-    return around !== null && isSeen(around);
+    return around !== null && isSeen(around, away);
   }
   // Its own box is painted, but nothing in it.
   if (style.contentVisibility === "hidden") return false;
-  return element.checkVisibility?.(CHECK) ?? style.visibility === "visible";
+  return element.checkVisibility?.(away ? CHECK_AWAY : CHECK) ?? style.visibility === "visible";
 }
 
 export const MODALS = 'dialog[open], [aria-modal="true"]';

@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { type Browser, type BrowserContextOptions, expect, type Page, test } from "@playwright/test";
 import type { ViteDevServer } from "vite";
 import { requireCombo } from "./combo";
-import { combo, type Server, warmUp } from "./harness";
+import { CLIENT_URL, combo, type Server, warmUp } from "./harness";
 
 interface LiveServer extends Server {
   server: ViteDevServer;
@@ -493,6 +493,8 @@ interface Sample {
   turn: number;
   place: string;
   label: string;
+  /** Where the name is from the tip. */
+  tag: [number, number];
 }
 
 /** From now on frames and the clock move only when told, so every frame of a motion can be read. */
@@ -511,7 +513,8 @@ const byHand = (page: Page) =>
         const [x, y] = numbers(cursor.style.transform);
         const [turn = 0] = numbers(cursor.querySelector<HTMLElement>(".arrow")!.style.transform);
         const label = shadow!.querySelector<HTMLElement>(`[data-part="label"][data-agent="${id}"]`)!;
-        found[id] = { x, y, turn, place: cursor.dataset.place!, label: label.hidden ? "" : label.style.transform };
+        found[id] = { x, y, turn, place: cursor.dataset.place!, label: label.hidden ? "" : label.style.transform,
+          tag: numbers(cursor.querySelector<HTMLElement>(".tag")!.style.transform) as [number, number] };
       }
       return found;
     };
@@ -730,4 +733,159 @@ test(`on a narrow screen waiting and stacked agents take less room (${combo})`, 
   for (const { left } of await tags()) expect(left).toBeGreaterThan(375 - 72);
   await expect(cursor(tab.page).locator(".tag")).toContainText("Ada");
   expect((await clashes(tab.page)).bad).toEqual([]);
+});
+
+/** A layer of the app over the page, as a drawer or dialog without `aria-modal` leaves it. */
+const cover = (page: Page, style = "inset:0") =>
+  page.evaluate((style) => {
+    const made = document.createElement("div");
+    made.id = "cover";
+    made.style.cssText = `position:fixed;z-index:999;background:#fff;${style}`;
+    document.body.append(made);
+  }, style);
+const uncover = (page: Page) => page.evaluate(() => document.querySelector("#cover")!.remove());
+const frames = (page: Page) => page.locator('[data-part="frame"]:visible');
+
+for (const extra of ["", ".step{display:contents}"]) {
+  test(`a cover without aria-modal takes the frames away until it goes ${extra} (${combo})`, async ({ browser }) => {
+    const tab = await openTab(browser);
+    await tab.page.addStyleTag({ content: extra || "x{}" });
+    await show(tab.page, extra ? ".step strong" : ".step");
+    await hook("PreToolUse");
+    await expect(frame(tab.page)).toBeVisible();
+    await cover(tab.page);
+    await expect(frames(tab.page)).toHaveCount(0);
+    await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
+    await uncover(tab.page);
+    await expect(frame(tab.page)).toBeVisible();
+    await expect(copies(tab.page)).toHaveCount(3);
+
+    // Already there when the event arrives.
+    await cover(tab.page);
+    await hook("PreToolUse", { session: "s2" });
+    await expect(cursor(tab.page, "s2")).toHaveAttribute("data-place", "side");
+    await expect.poll(() => tab.arrivals.filter(({ id }) => id === "s2").length).toBe(1);
+    await expect(frames(tab.page)).toHaveCount(0);
+  });
+}
+
+test(`a drawer over one copy leaves the frame to another (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".card");
+  const box = (await tab.page.locator(".card").first().boundingBox())!;
+  await cover(tab.page, `left:0;top:0;width:${box.x + box.width + 4}px;height:100%`);
+  await hook("PreToolUse", { file: CARD });
+  await landed(tab.page);
+  await expect.poll(() => offset(tab.page, ".card:nth-child(2)")).toBeLessThanOrEqual(2);
+  await expect(copies(tab.page)).toHaveCount(2);
+});
+
+test(`content that cannot be hit keeps its frame (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await tab.page.addStyleTag({ content: ".step{pointer-events:none}" });
+  await show(tab.page, ".step");
+  await hook("PreToolUse");
+  await expect(frame(tab.page)).toBeVisible();
+  await tab.page.waitForTimeout(300);
+  await expect(frame(tab.page)).toBeVisible();
+});
+
+test(`a cover inside the same shadow root counts (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await tab.page.evaluate(() => {
+    const step = document.querySelector<HTMLElement>(".step")!;
+    const host = document.createElement("div");
+    host.id = "shadow";
+    step.before(host);
+    host.attachShadow({ mode: "open" }).append(step);
+  });
+  await hook("PreToolUse");
+  await expect(frame(tab.page)).toBeVisible();
+  await tab.page.evaluate(() => {
+    const made = document.createElement("div");
+    made.style.cssText = "position:fixed;inset:0;background:#fff";
+    document.querySelector("#shadow")!.shadowRoot!.append(made);
+  });
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
+  await expect(frame(tab.page)).toHaveCount(0);
+});
+
+for (const width of [1280, 375]) {
+  test(`every file of the example app is framed at ${width} px (${combo})`, async ({ browser }) => {
+    const tab = await openTab(browser, { viewport: { width, height: 720 } });
+    await show(tab.page, "#visit");
+    const files: string[] = await tab.page.evaluate(async (url) => (await import(url)).listRenderedFiles(), CLIENT_URL);
+    expect(files.length).toBeGreaterThan(10);
+    const bare: string[] = [];
+    for (const file of files) {
+      await tab.page.evaluate(
+        async ([url, file]) => (await import(url)).resolveFile(file)[0][0].scrollIntoView({ block: "center", behavior: "instant" }),
+        [CLIENT_URL, file],
+      );
+      await hook("PreToolUse", { file, tool: "Read" });
+      await expect(cursor(tab.page).locator(".file")).toHaveText(file.split("/").at(-1)!);
+      await frame(tab.page).waitFor({ timeout: 1500 }).catch(() => bare.push(file));
+    }
+    expect(bare).toEqual([]);
+  });
+}
+
+test(`a change of target in mid-flight does not snap the arrow or the name (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await byHand(tab.page);
+  await send(tab, "PreToolUse");
+  await step(tab.page, 60);
+  await send(tab, "PreToolUse", { file: FOOTER });
+  const before = await step(tab.page, 17);
+  await tab.page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+  const samples = [...before, ...(await step(tab.page, 40))];
+  expect(samples.at(-1)!.s1.place).toBe("component");
+  expect(Math.max(...pairs(samples).map(([a, b]) => Math.abs(b.s1.turn - a.s1.turn)))).toBeLessThan(0.6);
+  expect(Math.max(...pairs(samples).map(([a, b]) => Math.hypot(b.s1.tag[0] - a.s1.tag[0], b.s1.tag[1] - a.s1.tag[1])))).toBeLessThan(20);
+});
+
+test(`content that will fade in keeps its edge arrow (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await tab.page.addStyleTag({ content: "footer{opacity:0} main > section:last-of-type{content-visibility:auto}" });
+  await hook("PreToolUse", { file: FOOTER });
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "edge");
+});
+
+test(`hundreds of hidden copies are not looked at on every frame (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  const more = 'products.push(...Array.from({ length: 996 }, (_, i) => ({ ...products[0], id: `x${i}` })));';
+  await edit(tab, "src/data/products.js", (text) => `${text}${more}\n`, async () => {
+    await expect(tab.page.locator(".card")).toHaveCount(1002, { timeout: 1000 }).catch(() => {});
+    await tab.page.addStyleTag({ content: ".card{visibility:hidden}" });
+    for (const session of ["s1", "s2"]) await hook("PreToolUse", { session, file: CARD });
+    await tab.page.waitForTimeout(800);
+    const checks = await tab.page.evaluate(async () => {
+      let count = 0;
+      const real = Element.prototype.checkVisibility;
+      Element.prototype.checkVisibility = function (options) {
+        count++;
+        return real.call(this, options);
+      };
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      Element.prototype.checkVisibility = real;
+      return count;
+    });
+    // Two looks a second at them all, shared by both agents, and the chosen one of each per frame.
+    expect(checks).toBeLessThan(4000);
+  });
+});
+
+test(`a hot update of its own file keeps an edit frame (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  const id = await hook("PreToolUse");
+  await hook("PostToolUse", { id });
+  await landed(tab.page);
+  await tab.page.waitForTimeout(1500);
+  await edit(tab, STEP, (text) => `${text}// kept\n`, async () => {
+    await tab.page.waitForTimeout(1200);
+    await expect(frame(tab.page)).toBeVisible();
+  });
 });

@@ -1,9 +1,11 @@
 // The layer over the app: one cursor per agent and a frame on what it reads or edits.
 import type { AgentView } from "../shared/types";
+import { isCovered } from "./cover";
 import { duration, type Flight, MAX_MS, MIN_MS, type Point, sample, takeOff } from "./engine";
 import { type Box, boxOf, edgePoint, firstFree, intersect, isInView } from "./geometry";
 import { isInside, isSeen, MODALS, openModals } from "./seen";
 import { ARROW, COLORS, HOST_STYLE, STYLES } from "./styles";
+import { isUpdateOf } from "./update";
 
 type Group = Element[];
 type Place = "component" | "edge" | "side";
@@ -21,6 +23,8 @@ const EDIT_FLIGHT_MS = 500;
 const HOP_MS = 200;
 /** How often to look again, as the page changes, for a file that paints nothing yet. */
 const SEARCH_MS = 500;
+/** How often to try whether something is painted over an element. */
+const COVER_MS = 100;
 /** From the tip of a cursor to its name. */
 const TAG: Point = { x: 12, y: 14 };
 /** The same for a compact cursor, whose name goes under the arrow. */
@@ -100,6 +104,7 @@ interface Target {
   spot: number;
 }
 
+const NOTHING: Box = { x: 0, y: 0, w: 0, h: 0 };
 const hidden = () => document.visibilityState !== "visible";
 /** The same angle, between -180 and 180 degrees. */
 const shortest = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -188,6 +193,9 @@ export function createOverlay({
   /** Elements that may cover the page, looked for again when it changes. */
   let candidates: Element[] | null = null;
   let modals: Element[] = [];
+  let covers = new WeakMap<Element, { at: number; covered: boolean }>();
+  /** The groups of each file that show, shared by its agents and looked for now and then. */
+  const showing = new Map<string, { at: number; groups: Group[] }>();
 
   function report(id: string, seq: number): void {
     if ((reported.get(id)?.seq ?? 0) >= seq) return;
@@ -252,10 +260,10 @@ export function createOverlay({
   const onUpdate = (payload: { updates: { path: string; acceptedPath: string }[] }) =>
     guard(() => {
       const now = performance.now();
-      const changed = payload.updates.flatMap(({ path, acceptedPath }) => [path, acceptedPath]).map((url) => url.split("?")[0]);
+      const changed = payload.updates.flatMap(({ path, acceptedPath }) => [path, acceptedPath]);
       for (const agent of agents.values()) {
         // Only the frames of what changed: the others must expire.
-        const touched = changed.some((url) => url.endsWith(`/${agent.view.file}`));
+        const touched = changed.some((url) => isUpdateOf(url, agent.view.file));
         if (touched && agent.view.action === "edit" && now < frameEnd(agent)) agent.updatedAt = now;
       }
       // React Refresh applies the change a little after this event.
@@ -411,9 +419,9 @@ export function createOverlay({
   /** The first copy in view, or else the first with a box. */
   function choose(groups: Group[]): Group | null {
     const boxes = groups.map((group) => visibleBox(group));
-    const view = { x: 0, y: 0, w: innerWidth, h: innerHeight };
+    const view = viewport();
     let index = boxes.findIndex((box) => box && intersect(box, view));
-    if (index === -1) index = groups.findIndex((group) => boxOf(seenOf(group)));
+    if (index === -1) index = groups.findIndex((group) => boxOf(seenOf(group, true)));
     return groups[index] ?? groups[0] ?? null;
   }
 
@@ -423,6 +431,7 @@ export function createOverlay({
     lookForModals();
     for (const agent of list) {
       const { file } = agent.view;
+      showing.delete(file);
       let groups = found.get(file);
       if (!groups) found.set(file, (groups = resolve(file)));
       const index = agent.group ? agent.groups.indexOf(agent.group) : -1;
@@ -430,6 +439,20 @@ export function createOverlay({
       agent.group = same ?? (index === -1 ? choose(groups) : (groups[index] ?? choose(groups)));
       agent.groups = groups;
     }
+  }
+
+  /** Up to one more group than there are copies to outline, so that one can be the agent's own. */
+  function showingOf({ view, groups }: Agent, now: number): Group[] {
+    const last = showing.get(view.file);
+    // With none to show, all of them were looked at: not again for a while.
+    if (last && now - last.at < (last.groups.length ? COVER_MS : SEARCH_MS)) return last.groups;
+    const found: Group[] = [];
+    for (const group of groups) {
+      if (!visibleBox(group)) continue;
+      if (found.push(group) > MAX_COPIES) break;
+    }
+    showing.set(view.file, { at: now, groups: found });
+    return found;
   }
 
   function apply(view: AgentView, now: number): void {
@@ -498,7 +521,18 @@ export function createOverlay({
   }
 
   /** The elements of a group that can be seen: not hidden, and not behind a modal. */
-  const seenOf = (group: Group) => group.filter((one) => isSeen(one) && (modals.length === 0 || isInside(one, modals)));
+  const seenOf = (group: Group, away = false) =>
+    group.filter((one) => isSeen(one, away) && (modals.length === 0 || isInside(one, modals)));
+
+  const viewport = () => ({ x: 0, y: 0, w: innerWidth, h: innerHeight });
+
+  /** Tried again at most every so often: hit testing is not for every frame. */
+  function isHiddenUnder(group: Element[], part: Box): boolean {
+    const now = performance.now();
+    let last = covers.get(group[0]);
+    if (!last || now - last.at >= COVER_MS) covers.set(group[0], (last = { at: now, covered: isCovered(group, part) }));
+    return last.covered;
+  }
 
   /** What shows of a group: its box, cut by the scrollers it is in. */
   function visibleBox(group: Group): Box | null {
@@ -512,7 +546,8 @@ export function createOverlay({
       const { x, y, width, height } = clipper.getBoundingClientRect();
       box = intersect(box, { x, y, w: width, h: height });
     }
-    return box;
+    const part = box && intersect(box, viewport());
+    return part && isHiddenUnder(seen, part) ? null : box;
   }
 
   /** Takes the preferred spot if it is free, or else the first one that is. */
@@ -616,20 +651,25 @@ export function createOverlay({
     const boxes = list.map((agent) => {
       let shown = agent.group && visibleBox(agent.group);
       // Until one has been seen, the first that shows is the one.
-      if (!shown && !agent.seen && agent.groups.some((group) => visibleBox(group))) {
-        agent.group = choose(agent.groups);
-        shown = agent.group && visibleBox(agent.group);
+      if (!shown && !agent.seen) {
+        const other = showingOf(agent, now).find((group) => intersect(visibleBox(group) ?? NOTHING, view));
+        if (other) {
+          agent.group = other;
+          shown = visibleBox(other);
+        }
       }
       if (shown) agent.seen = true;
-      const box = agent.group && boxOf(seenOf(agent.group));
+      let box = agent.group && boxOf(seenOf(agent.group, true));
+      // Out of view, what is transparent may only be waiting for the scroll. In view it shows nothing.
+      if (box && !shown && isInView(box, view.w, view.h)) box = null;
       const framed = shown !== null && intersect(shown, view) !== null && now < frameEnd(agent);
       let copies: Box[] = [];
       // One agent outlines the other copies of a file.
       if (framed && !files.has(agent.view.file)) {
         files.add(agent.view.file);
-        for (const group of agent.groups) {
+        for (const group of showingOf(agent, now)) {
           if (copies.length === MAX_COPIES) break;
-          if (group === agent.group) continue;
+          if (group.some((one) => agent.group!.includes(one))) continue;
           const copy = visibleBox(group);
           if (copy) copies.push(copy);
         }
@@ -673,7 +713,11 @@ export function createOverlay({
       const target = targets[i];
       const still = instant || reduced || agent.quiet || hidden();
       const moved = agent.place !== null && agent.place !== target.place;
-      if (moved && !agent.takeOff && !agent.flight) agent.takeOff = HOP_MS;
+      // In mid-flight too, so that the arrow and name ease from where they are.
+      if (moved && !agent.takeOff) {
+        const left = agent.flight ? agent.flight.start + agent.flight.ms - now : HOP_MS;
+        agent.takeOff = Math.max(MIN_MS, left);
+      }
       if (moved) agent.cursorRest = null;
       agent.place = target.place;
 
