@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { relative } from "node:path";
+import { basename } from "node:path";
 import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
 import type { HookEvent } from "../shared/types";
 import { createCrew } from "./crew";
 import { describeFile, hidesCreateElement, redirectCreateElement } from "./elements";
-import { isRelevant, realish } from "./filter";
+import { isRelevant, pagePath, realish } from "./filter";
 import { createHold } from "./hold";
 import { CLIENT_ID, ORIGIN_ID, ORIGIN_IMPORT } from "./origin";
 import { startReceiver } from "./receiver";
@@ -34,7 +34,7 @@ async function connect(server: ViteDevServer) {
   const watching = new WeakSet<object>();
   const crew = createCrew({
     now,
-    toRelative: (file) => toSlashes(relative(root, file)),
+    toRelative: (file) => pagePath(root, file) ?? basename(file),
     onChange: (agents) => ws.send("pagecrew:state", { agents }),
   });
   const hold = createHold({
@@ -50,14 +50,15 @@ async function connect(server: ViteDevServer) {
   function onEvent(event: HookEvent): void {
     if (event.file === undefined) return void crew.apply(event);
     const file = realish(event.file);
-    if (!isRelevant(file, root, inGraph)) return;
+    if (pagePath(root, file) === null || !isRelevant(file, root, inGraph)) return;
 
     const { kind, tool, toolUseId } = event;
     const view = crew.apply({ ...event, file });
-    if (view) hold.touch(file, view.id);
-    if (tool === "Read" || toolUseId === undefined) return;
-    if (kind !== "pre") hold.settled(file, toolUseId, kind === "fail");
-    else if (view) hold.expect(file, view.id, view.seq, toolUseId);
+    const isEdit = tool !== "Read" && toolUseId !== undefined;
+    if (isEdit && kind !== "pre") hold.settled(file, toolUseId, kind === "fail");
+    if (!view) return;
+    hold.touch(file, view.id);
+    if (isEdit && kind === "pre") hold.expect(file, view.id, view.seq, toolUseId);
   }
 
   ws.on("pagecrew:hello", (_data, client) => client.send("pagecrew:state", { agents: crew.snapshot() }));

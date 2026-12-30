@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isInside, isRelevant, realish } from "./filter";
+import { isInside, isRelevant, pagePath, realish } from "./filter";
 
 let base: string;
 let root: string;
@@ -136,5 +136,17 @@ describe("isRelevant", () => {
     expect(isRelevant(join(link, "src/New.tsx"), root, never)).toBe(true);
     expect(isRelevant(join(root, "src/New.tsx"), link, never)).toBe(true);
     expect(isRelevant(join(link, "dist/a.js"), root, never)).toBe(false);
+  });
+});
+
+describe("pagePath", () => {
+  it("is relative to the root", () => {
+    expect(pagePath("/a/app", "/a/app/src/x.ts")).toBe("src/x.ts");
+    expect(pagePath("/a/app", "/a/ui/x.ts")).toBe("../ui/x.ts");
+    expect(pagePath("C:\\a\\app", "C:\\a\\ui\\x.ts", win32)).toBe("../ui/x.ts");
+  });
+
+  it("does not exist on another drive, rather than being absolute", () => {
+    expect(pagePath("C:\\a\\app", "D:\\ui\\x.ts", win32)).toBeNull();
   });
 });

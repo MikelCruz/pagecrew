@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, type posix, relative, resolve, sep } from "node:path";
 
 // Shared with the hook, which starts on every tool call: only `node:` imports,
 // no work on load and no output.
@@ -32,6 +32,19 @@ export function realish(file: string): string {
       existing = parent;
     }
   }
+}
+
+/**
+ * The path of a file as the page may know it: relative to the root, with "/". Null if there is
+ * none, as between two Windows drives, where `relative` returns the absolute path.
+ */
+export function pagePath(
+  root: string,
+  file: string,
+  paths: Pick<typeof posix, "relative" | "isAbsolute"> = { relative, isAbsolute },
+): string | null {
+  const path = paths.relative(root, file);
+  return paths.isAbsolute(path) ? null : path.replaceAll("\\", "/");
 }
 
 /** Whether an agent touching `file` is worth showing in the app served from `root`. */
