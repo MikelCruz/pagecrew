@@ -227,6 +227,24 @@ test(`with two tabs, the first arrival is enough (${combo})`, async ({ browser }
   expect(await timeEdit(deaf, app, STEP)).toBeGreaterThan(MAX_HOLD - 20);
 });
 
+test(`a failed edit holds nothing (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, app, { deaf: true });
+  const id = await hook("PreToolUse");
+  await hook("PostToolUseFailure", { id });
+  // Only the wait for an event, since the agent has just been there.
+  expect(await timeEdit(tab, app, STEP)).toBeLessThan(GRACE + SLACK);
+});
+
+test(`a tab that closes holds nothing (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, app, { deaf: true });
+  // Never holds, but sees when the change comes.
+  const observer = await openTab(browser, app, { hidden: true, deaf: true });
+  await tab.page.context().close();
+  await expect.poll(() => app.server.ws.clients.size).toBe(1);
+  await hook("PreToolUse");
+  expect(await timeEdit(observer, app, STEP)).toBeLessThan(SLACK);
+});
+
 test(`tabs that show no flight hold nothing (${combo})`, async ({ browser }) => {
   for (const options of [{ hidden: true }, { reducedMotion: "reduce" }] as const) {
     const tab = await openTab(browser, app, { deaf: true, ...options });

@@ -313,10 +313,96 @@ describe("a pre that is no longer valid", () => {
   ])("lasts a minute without a post (%i ms)", async (delay, waited) => {
     pre(A, "t1");
     await pass(delay);
-    hold.touch(A, "ada");
+    hold.touch(A, "linus");
     const edit = change(A);
     await pass(700);
     expect(edit.waited).toBe(waited);
+  });
+});
+
+describe("an edit that never happened", () => {
+  it("leaves the hold to the retry", async () => {
+    pre(A, "denied", 1);
+    hold.arrived("ada", 1);
+    await pass(5_000);
+    pre(A, "retry", 2);
+    const edit = change(A);
+    await pass(50);
+    expect(edit.waited).toBeUndefined();
+    hold.arrived("ada", 2);
+    await pass(0);
+    expect(edit.waited).toBe(50);
+  });
+
+  it("leaves it too if the retry is seen before its pre, once the agent did something else", async () => {
+    pre(A, "denied", 1);
+    hold.arrived("ada", 1);
+    await pass(5_000);
+    hold.touch(B, "ada");
+    const edit = change(A);
+    await pass(40);
+    pre(A, "retry", 3);
+    await pass(100);
+    expect(edit.waited).toBeUndefined();
+    hold.arrived("ada", 3);
+    await pass(0);
+    expect(edit.waited).toBe(140);
+  });
+
+  it("leaves it too if it ended well but changed nothing", async () => {
+    pre(A, "same", 1);
+    hold.settled(A, "same", false);
+    hold.arrived("ada", 2);
+    await pass(1_000);
+    pre(A, "retry", 3);
+    const edit = change(A);
+    await pass(50);
+    expect(edit.waited).toBeUndefined();
+  });
+
+  it("cannot be told from one that was approved late, which is not delayed", async () => {
+    pre(A, "t1", 1);
+    hold.arrived("ada", 1);
+    await pass(5_000);
+    const edit = change(A);
+    await pass(0);
+    expect(edit.waited).toBe(0);
+  });
+
+  it("is not one that was approved late and has just ended", async () => {
+    pre(A, "t1", 1);
+    hold.arrived("ada", 1);
+    await pass(5_000);
+    hold.settled(A, "t1", false);
+    hold.touch(A, "ada");
+    const edit = change(A);
+    await pass(0);
+    expect(edit.waited).toBe(0);
+  });
+
+  it("is not one in progress at the same time as another of its agent", async () => {
+    pre(A, "t1", 1);
+    await pass(400);
+    pre(A, "t2", 2);
+    const first = change(A);
+    const second = change(A);
+    await pass(10);
+    hold.arrived("ada", 1);
+    await pass(10);
+    hold.arrived("ada", 2);
+    await pass(0);
+    expect([first.waited, second.waited]).toEqual([10, 20]);
+  });
+
+  it("is not one of another agent", async () => {
+    pre(A, "t1", 1, "ada");
+    await pass(5_000);
+    hold.touch(B, "linus");
+    const edit = change(A);
+    await pass(50);
+    hold.arrived("ada", 1);
+    await pass(0);
+    expect(edit.waited).toBe(50);
   });
 });
 

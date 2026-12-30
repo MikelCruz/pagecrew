@@ -5,7 +5,10 @@ export const GRACE_MS = 100;
 /** How long a file that an agent touched is expected to change by its hand. */
 export const KNOWN_MS = 60_000;
 
-/** After this, an event does not belong to an earlier change: the hook lives 300 ms at most. */
+/**
+ * After this, an event does not belong to an earlier change, and two edits did not start
+ * together: the hook lives 300 ms at most.
+ */
 const LATE_MS = 400;
 const UNSETTLED_MS = 60_000;
 const SETTLED_MS = 2_000;
@@ -64,6 +67,16 @@ export function createHold(opts: { now(): number; canHold(): boolean; isLive(age
     return state;
   }
 
+  /**
+   * An agent makes its edits one by one, or starts them together. So when it starts something
+   * else, an older edit is over, and if its change has not come it never will: the edit was
+   * denied or interrupted, or changed nothing.
+   */
+  function dropOver(agentId: string): void {
+    const isOver = (pre: Pre) => pre.agentId === agentId && now() - (pre.settledAt ?? pre.at) > LATE_MS;
+    for (const state of files.values()) state.pres = state.pres.filter((pre) => !isOver(pre));
+  }
+
   function nextPre(state: FileState): Promise<Pre | undefined> {
     return new Promise((resolve) => {
       const take = (pre: Pre) => {
@@ -93,8 +106,9 @@ export function createHold(opts: { now(): number; canHold(): boolean; isLive(age
   }
 
   return {
-    /** The agent read or edited this file. */
+    /** The agent read or edited this file. When it is the end of an edit, call `settled` first. */
     touch(file: string, agentId: string): void {
+      dropOver(agentId);
       stateOf(file).touched.set(agentId, now());
     },
 
