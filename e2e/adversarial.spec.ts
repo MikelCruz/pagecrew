@@ -7,6 +7,7 @@ import { CLIENT_URL, combo, compare, hasMarker, provenance, resultsFile, type Se
 
 const PAGE = "adversarial/index.html";
 const SHAPES = "adversarial/shapes/index.html";
+const FUNCTIONS = "adversarial/functions/index.html";
 const DECISIONS = "adversarial/decisions/index.html";
 
 let root: string;
@@ -88,6 +89,10 @@ test(`hard shapes get no wrong frame beyond the known open ones (${combo})`, asy
   );
   expect(listed).toEqual(resolved);
   expect(listed).not.toHaveLength(0);
+
+  await warmUp(page, server, [FUNCTIONS]);
+  await expect(page.locator("#functions")).toBeVisible();
+  await judge("functions");
 
   const count = (outcome: string) => verdicts.filter((verdict) => verdict.outcome === outcome).length;
   const summary = {

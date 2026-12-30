@@ -14,12 +14,12 @@ export interface AdversarialCase {
   name: string;
   file: string;
   /**
-   * On the decisions page, "given" as it loads and "updated" once every component in it has
+   * "functions" is a page of its own, as it loads. On the decisions page, "given" as it loads and "updated" once every component in it has
    * received new content. On the first page, "full" as it loads and "emptied" once its lists have no items. On the
    * shapes page, "shapes" as it loads, "swapped" once some elements give way to equal ones
    * from other files, and "burst" after creating over 10,000 elements at once.
    */
-  state: "full" | "emptied" | "shapes" | "swapped" | "burst" | "given" | "updated";
+  state: "full" | "emptied" | "shapes" | "swapped" | "burst" | "given" | "updated" | "functions";
   expected: string[][];
   /** Known to get a wrong frame. Still counted as wrong. */
   open?: true;
@@ -65,6 +65,57 @@ const decisions: Pick<AdversarialCase, "name" | "file" | "expected">[] = [
   { name: "createElement destructured by assignment, in a function", file: "hiddenInside.jsx", expected: [["#hidden-inside > ul"]] },
   { name: "createElement in the rest of a destructuring", file: "hiddenRest.jsx", expected: [["#hidden-rest > ul"]] },
   { name: "only a hook destructured", file: "otherHook.jsx", expected: [["#other-hook > p"]] },
+];
+
+/**
+ * Files whose only element is a component of another file, which gets a function they received.
+ * What the function returned is not theirs; what the component wrote itself is.
+ */
+const functions: Pick<AdversarialCase, "name" | "file" | "expected" | "open">[] = [
+  { name: "passes on close", file: "GetsClose.jsx", expected: [["#GetsClose > p"]] },
+  { name: "passes on toggle", file: "GetsToggle.jsx", expected: [["#GetsToggle > p"]] },
+  { name: "passes on dispatch", file: "GetsDispatch.jsx", expected: [["#GetsDispatch > p"]] },
+  { name: "passes on removeItem", file: "GetsRemoveItem.jsx", expected: [["#GetsRemoveItem > p"]] },
+  { name: "passes on onClose", file: "GetsOnClose.jsx", expected: [["#GetsOnClose > p"]] },
+  { name: "passes on t", file: "GetsT.jsx", expected: [["#GetsT > p"]] },
+  { name: "passes on an icon component", file: "GetsIcon.jsx", expected: [["#GetsIcon > p"]] },
+  { name: "passes on a class instance", file: "GetsInstance.jsx", expected: [["#GetsInstance > p"]] },
+  { name: "passes close to a memo", file: "ToMemo.jsx", expected: [["#ToMemo > p"]] },
+  { name: "passes close to a memo with a comparison", file: "ToCompared.jsx", expected: [["#ToCompared > p"]] },
+  { name: "passes close to a forwardRef", file: "ToRef.jsx", expected: [["#ToRef > p"]] },
+  { name: "passes close to a class", file: "ToClass.jsx", expected: [["#ToClass > p"]] },
+  { name: "passes close to a component that reads the environment", file: "ToEnv.jsx", expected: [["#ToEnv > p"]] },
+  { name: "passes close to a component with a dynamic import", file: "ToLoader.jsx", expected: [["#ToLoader > p"]] },
+  { name: "passes close to a list keyed after a spread", file: "ToKeyed.jsx", expected: [["#ToKeyed > p:nth-child(1)", "#ToKeyed > p:nth-child(2)"]] },
+  { name: "passes close one level deeper", file: "ToDeeper.jsx", expected: [["#ToDeeper > p"]] },
+  { name: "passes close to an anonymous component", file: "ToAnonymous.jsx", expected: [["#ToAnonymous > p"]] },
+  { name: "passes close to an anonymous memo", file: "ToAnonymousMemo.jsx", expected: [["#ToAnonymousMemo > p"]] },
+  { name: "passes close to an anonymous class", file: "ToAnonymousClass.jsx", expected: [["#ToAnonymousClass > p"]] },
+  { name: "passes close to a component under a HOC of the app", file: "ToLogged.jsx", expected: [["#ToLogged > p"]] },
+  { name: "passes close to a component under a library HOC", file: "ToLibWrapped.jsx", expected: [["#ToLibWrapped > p"]] },
+  { name: "passes close to a component that shows a helper of another file", file: "ToHelper.jsx", expected: [["#ToHelper > p"]] },
+  { name: "passes close to a component defined in a function", file: "ToInner.jsx", expected: [["#ToInner > p"]] },
+  { name: "passes close to a component next to a helper", file: "ToMixed.jsx", expected: [["#ToMixed > p"]] },
+  { name: "passes close to a library component", file: "ToLibrary.jsx", expected: [["#ToLibrary > .lib-button"]] },
+  { name: "onRenderRow that paints", file: "OnRender.jsx", expected: [] },
+  { name: "onRenderRow that paints next to own elements", file: "OnRenderNext.jsx", expected: [["#OnRenderNext > h2"]] },
+  { name: "render function of a third file", file: "RendersThird.jsx", expected: [] },
+  { name: "render function next to own elements", file: "RendersNext.jsx", expected: [["#RendersNext > h2"]] },
+  { name: "render function inside another", file: "RendersClosure.jsx", expected: [] },
+  { name: "render function one level deeper", file: "RendersDeeper.jsx", expected: [] },
+  { name: "render function through a context", file: "RendersContext.jsx", expected: [] },
+  { name: "render function in a class instance", file: "RendersInstance.jsx", expected: [] },
+  { name: "render function in an object with no prototype", file: "RendersBare.jsx", expected: [] },
+  { name: "render function behind a getter", file: "RendersGetter.jsx", expected: [] },
+  { name: "render function that returns received elements", file: "RendersGiven.jsx", expected: [] },
+  { name: "render function that returns a constant", file: "RendersConstant.jsx", expected: [] },
+  { name: "render function that returns text", file: "RendersText.jsx", expected: [] },
+  { name: "render function with createElement in a .js file", file: "RendersPlain.jsx", expected: [] },
+  { name: "createElement function of a .js file, called", file: "CallsPlain.jsx", expected: [] },
+  { name: "createElement function of a .js file, called by a library", file: "RendersPlainInLibrary.jsx", expected: [] },
+  { name: "render function of a third file, called by a library", file: "RendersInLibrary.jsx", expected: [] },
+  { name: "render function written next to who calls it", file: "RendersHeadless.jsx", expected: [] },
+  { name: "keyed render function written next to who calls it", file: "RendersKeyed.jsx", expected: [] },
 ];
 
 export const adversarialCases: AdversarialCase[] = [
@@ -177,4 +228,5 @@ export const adversarialCases: AdversarialCase[] = [
   ...(["given", "updated"] as const).flatMap((state) =>
     decisions.map(({ name, file, expected }) => ({ name: `${name} (${state})`, file: at(`decisions/${file}`), state, expected })),
   ),
+  ...functions.map((item) => ({ ...item, file: at(`functions/${item.file}`), state: "functions" as const })),
 ];
