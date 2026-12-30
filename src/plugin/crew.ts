@@ -79,6 +79,10 @@ export function createCrew(opts: {
     const { tool, file, toolUseId } = e;
     if (!tool || !file || (toolUseId !== undefined && finished.has(toolUseId))) return null;
 
+    const repeated =
+      toolUseId !== undefined && member?.toolUseId === toolUseId && member.view.phase === "active";
+    if (repeated) return null;
+
     const slot = member?.slot ?? takeSlot(key);
     const view: AgentView = {
       id: key,
@@ -118,16 +122,25 @@ export function createCrew(opts: {
     return removed;
   }
 
+  // A stopped agent's unfinished calls are over: a late or repeated pre must not revive it.
+  function stop(keys: string[]): AgentView | null {
+    for (const key of keys) {
+      const toolUseId = live.get(key)?.toolUseId;
+      if (toolUseId !== undefined) markFinished(toolUseId);
+    }
+    return remove(keys);
+  }
+
   function apply(e: HookEvent): AgentView | null {
     switch (e.kind) {
       case "agent-stop":
-        return e.agentId === undefined ? null : remove([agentKey(e)]);
+        return e.agentId === undefined ? null : stop([agentKey(e)]);
       case "session-stop":
-        return remove([agentKey({ sessionId: e.sessionId })]);
+        return stop([agentKey({ sessionId: e.sessionId })]);
       case "session-end": {
         const main = agentKey({ sessionId: e.sessionId });
         const sub = agentKey({ sessionId: e.sessionId, agentId: "" });
-        return remove([...live.keys()].filter((key) => key === main || key.startsWith(sub)));
+        return stop([...live.keys()].filter((key) => key === main || key.startsWith(sub)));
       }
     }
 

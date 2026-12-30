@@ -141,6 +141,14 @@ describe("event order", () => {
     expect(crew.apply(pre({ toolUseId: "t0" }))).not.toBeNull();
   });
 
+  it("ignores a repeated pre of the call in progress", () => {
+    const { crew, changes } = setup();
+    const first = crew.apply(pre({ toolUseId: "t1" }))!;
+    expect(crew.apply(pre({ toolUseId: "t1" }))).toBeNull();
+    expect(crew.snapshot()).toEqual([first]);
+    expect(changes).toHaveLength(1);
+  });
+
   it("follows the last of several reads", () => {
     const { crew } = setup();
     const seqs = ["a", "b", "c"].map(
@@ -222,6 +230,38 @@ describe("leaving", () => {
     crew.sweep();
     expect(crew.snapshot()).toHaveLength(1);
   });
+
+  it.each([
+    stop(1),
+    event("session-stop"),
+    event("session-end"),
+  ])("does not bring an agent back with its old call after $kind", (end) => {
+    const { crew } = setup();
+    const call = end.kind === "agent-stop" ? sub(1, { toolUseId: "t1" }) : pre({ toolUseId: "t1" });
+    crew.apply(call);
+    crew.apply(end);
+    expect(crew.apply(call)).toBeNull();
+    expect(crew.snapshot()).toEqual([]);
+  });
+
+  it.each(["post", "fail"] as const)("counts a %s of another call as activity", (kind) => {
+    const { crew, tick } = setup();
+    crew.apply(pre({ toolUseId: "t1" }));
+    tick(30_000);
+    expect(crew.apply(event(kind, { toolUseId: "other" }))).toBeNull();
+    tick(59_999);
+    crew.sweep();
+    expect(crew.snapshot()).toHaveLength(1);
+  });
+
+  it("keeps sessions whose id starts like the ended one", () => {
+    const { crew } = setup();
+    crew.apply(pre());
+    crew.apply(pre({ sessionId: "s10" }));
+    crew.apply(sub(1, { sessionId: "s10" }));
+    crew.apply(event("session-end"));
+    expect(names(crew)).toEqual(["Linus", "Grace"]);
+  });
 });
 
 describe("returning and reusing names", () => {
@@ -264,5 +304,14 @@ describe("returning and reusing names", () => {
       crew.apply(stop(n));
     }
     expect(crew.apply(sub(29))?.name).toBe("Ada 2");
+  });
+
+  it("takes a second series name away from its departed owner", () => {
+    const { crew } = setup();
+    for (let n = 0; n < 24; n++) crew.apply(sub(n));
+    crew.apply(sub(24));
+    crew.apply(stop(24));
+    expect(crew.apply(sub(25))?.name).toBe("Ada 2");
+    expect(crew.apply(sub(24))?.name).toBe("Linus 2");
   });
 });
