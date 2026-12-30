@@ -285,7 +285,8 @@ test(`works from a root reached through a link (${combo})`, async ({ browser }) 
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "pagecrew-link-")));
   const link = join(folder, "app");
   symlinkSync(root, link);
-  const server = await start({ root: link });
+  // Vite 5 does not serve the real files of a linked root unless told to, with or without pagecrew.
+  const server = await start({ root: link, server: { fs: { allow: [link, root] } } });
   try {
     const tab = await openTab(browser, server, { deaf: true });
     await hook("PreToolUse");
