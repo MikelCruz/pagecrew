@@ -8,6 +8,8 @@ A Vite plugin for React. While Claude Code reads and edits your app, each agent 
 
 Works with Claude Code. Not affiliated with or endorsed by Anthropic.
 
+[Try the demo](#try-it-without-agents) first: it needs neither `init` nor Claude Code.
+
 ## Install
 
 Needs Node 20 or later, Vite 5 to 8 and React 18 or 19. Tested on macOS only (see [what has been tested](#what-has-been-tested)).
@@ -38,7 +40,7 @@ It shows the exact change to `.claude/settings.local.json` and asks before writi
 
 ## Try it without agents
 
-With `npm run dev` running and your app open in the browser:
+This needs the package and the line in `vite.config`, not `init` or Claude Code. With `npm run dev` running and your app open in the browser, run this in your app's folder:
 
 ```sh
 npx pagecrew demo
@@ -48,7 +50,7 @@ npx pagecrew demo
 Three demo agents are touring your page.
 ```
 
-Three cursors labelled `demo` visit component files that are on the open page. The demo needs no Claude Code and writes no files. In a brand new app there are only one or two such files, so the frames surround most of the page.
+Three cursors labelled `demo` visit component files that are on the open page, for about 10 seconds, and then leave by themselves. The demo writes no files. In a brand new app there are only one or two such files, so the frames surround most of the page, and some are tagged with the entry file, `main.jsx`.
 
 Other answers you may get: `No running Vite server with pagecrew found here. Start your dev server first.`, `Open your app in the browser first.`, `No React components found on the open page.` and `A demo is already running.`
 
@@ -58,21 +60,22 @@ Other answers you may get: `No running Vite server with pagecrew found here. Sta
 - The script tells your Vite dev server which file it is.
 - The page finds the elements written in that file and frames them.
 
-A cursor appears with an agent's first file, named after it and its type, such as `Ada · Explore` (the main agent is `Ada · main`). It leaves when the agent stops, or after 60 seconds without news. A file with nothing to frame, such as a stylesheet, gets a cursor waiting at the side with the file name. A component out of view gets an arrow at the edge; the page does not scroll by itself.
+A cursor appears with an agent's first file, showing a name and its type, such as `Alan · Explore`. The main agent is `Ada · main`. It leaves when the agent stops, or after 60 seconds without news. A file with nothing to frame, such as a stylesheet, gets a cursor waiting at the side with the file name. A component out of view gets an arrow at the edge; the page does not scroll by itself.
 
 ## Your data
 
-- **What is sent, and where.** To `127.0.0.1` only: the kind of event, the tool name (`Read`, `Edit` or `Write`), the file path, the working folder, the session id, the agent id and type, and the tool call id.
+- **From the hook to your dev server**, on `127.0.0.1` only: the kind of event, the tool name (`Read`, `Edit` or `Write`), the file path, the working folder, the session id, the agent id and type, and the tool call id.
 - **What the hook sees.** Claude Code hands it the whole event, which can include file contents. It passes on only the fields above. It does not read transcripts.
+- **From your dev server to the page:** agent names, types and ids, and file paths relative to the project. Every page connected to the server gets them; with `--host`, that includes other devices on your network.
 - **The local receiver** asks for a random token and refuses requests that come from a web page. The token is kept in `~/.cache/pagecrew`, readable only by you.
 - There are no accounts, no telemetry and no runtime dependencies.
 
 ## What it changes in your project
 
-- **In development** it wraps React's JSX runtime and adds a few lines to `.jsx` and `.tsx` files as Vite serves them. Your files on disk are not touched. The HTML your app renders stays the same; the cursors live in one element of their own.
+- **In development** it wraps React's JSX runtime and, as Vite serves your `.jsx` and `.tsx` files, adds a few lines and redirects their `createElement` calls. Your files on disk are not touched. The HTML your app renders stays the same; the cursors live in one element of their own.
 - **In `vite build`** nothing: the output is the same with and without the plugin.
 - **Delays.** Agents write their files at once, but the page waits to show an edit until the cursor gets there, 0.7 s at most. Your own save waits up to 0.1 s, only in a file that an agent used in the last minute. If you save just as an agent announces an edit of that same file, your save can be taken for the agent's and wait up to 0.7 s. With no visible tab, or with reduced motion, nothing waits.
-- **Hooks** go to `.claude/settings.local.json` of the folder where you run `init`. That file is rewritten as formatted JSON; your other settings are kept.
+- **Hooks** go to `.claude/settings.local.json` of the folder where you run `init`. That file is rewritten as formatted JSON; your other settings are kept. Each hook holds an absolute path: after you move or rename the project, run `init` again, which replaces the old entries.
 
 ## Monorepos
 
@@ -134,14 +137,32 @@ Claude Code reads the hooks of the folder where it is started, so run `init` the
 
 ## Remove
 
-Take the hooks out first, then uninstall. Run `remove` in the same folder as `init`:
+In this order, or Vite will fail to load a config that imports a missing package:
+
+1. Delete both lines from your `vite.config`: `import pagecrew from "pagecrew";` and the `pagecrew()` call.
+2. In the folder where you ran `init`:
+
+   ```sh
+   npx pagecrew remove
+   npm uninstall pagecrew
+   ```
+
+If there was no settings file before `init`, `remove` leaves an empty one (`{}`).
+
+**Monorepo.** Delete the two lines first, as above. Then, from the root, with npm and pagecrew installed in `web`:
+
+```sh
+./web/node_modules/.bin/pagecrew remove
+(cd web && npm uninstall pagecrew)
+```
+
+With pnpm, installed in `web` and at the root:
 
 ```sh
 npx pagecrew remove
-npm uninstall pagecrew
+pnpm remove -w pagecrew
+(cd web && pnpm remove pagecrew)
 ```
-
-Then delete `pagecrew()` from your `vite.config`. If there was no settings file before `init`, `remove` leaves an empty one (`{}`).
 
 ## License
 
