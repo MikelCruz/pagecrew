@@ -79,13 +79,15 @@ A cursor appears with an agent's first file, showing a name and its type, such a
 
 ## Monorepos
 
-Claude Code reads the hooks of the folder where it is started, so run `init` there. If pagecrew is installed only in one package, `npx pagecrew init` from the root can be refused, because `npx` then runs from its cache. Run the installed copy instead:
+Claude Code reads the hooks of the folder where it is started, so run `init` there. With npm workspaces, `npx pagecrew init` works from the root.
+
+Without workspaces, if pagecrew is installed only in one package, `npx pagecrew init` from the root can be refused, because `npx` then runs from its cache. Run the installed copy instead:
 
 ```sh
 ./web/node_modules/.bin/pagecrew init
 ```
 
-(`web` is the package where you installed it.) With pnpm that is refused too; install it at the root as well with `pnpm add -Dw pagecrew`, then run `npx pagecrew init`.
+(`web` is the package where you installed it.) In a pnpm workspace that is refused too; install it at the root as well with `pnpm add -Dw pagecrew`, then run `npx pagecrew init`.
 
 ## Limits
 
@@ -139,29 +141,33 @@ Claude Code reads the hooks of the folder where it is started, so run `init` the
 
 In this order, or Vite will fail to load a config that imports a missing package:
 
-1. Delete both lines from your `vite.config`: `import pagecrew from "pagecrew";` and the `pagecrew()` call.
+1. In your `vite.config`, delete the line `import pagecrew from "pagecrew";` and take `pagecrew()` out of `plugins`.
 2. In the folder where you ran `init`:
 
    ```sh
-   npx pagecrew remove
-   npm uninstall pagecrew
+   npx pagecrew remove && npm uninstall pagecrew
    ```
 
 If there was no settings file before `init`, `remove` leaves an empty one (`{}`).
 
-**Monorepo.** Delete the two lines first, as above. Then, from the root, with npm and pagecrew installed in `web`:
+**Monorepo.** Edit `vite.config` first, as above. Then run one of these from the root, where `web` is the package where you installed pagecrew.
+
+With npm workspaces:
 
 ```sh
-./web/node_modules/.bin/pagecrew remove
-(cd web && npm uninstall pagecrew)
+npx pagecrew remove && npm uninstall pagecrew -w web
+```
+
+With npm without workspaces:
+
+```sh
+./web/node_modules/.bin/pagecrew remove && (cd web && npm uninstall pagecrew)
 ```
 
 With pnpm, installed in `web` and at the root:
 
 ```sh
-npx pagecrew remove
-pnpm remove -w pagecrew
-(cd web && pnpm remove pagecrew)
+npx pagecrew remove && pnpm remove -w pagecrew && (cd web && pnpm remove pagecrew)
 ```
 
 ## License
