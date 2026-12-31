@@ -9,6 +9,8 @@ const MAX_BODY = 8192;
 const REQUEST_TIMEOUT_MS = 5_000;
 const MAX_CONNECTIONS = 64;
 const MIN_TOKEN_LENGTH = 32;
+/** What closing may wait for an answer to the demo command to be sent. */
+const CLOSE_GRACE_MS = 500;
 
 const TOOLS: ReadonlySet<unknown> = new Set<Tool>(["Read", "Edit", "Write"]);
 const TOOL_KINDS: ReadonlySet<unknown> = new Set<HookKind>(["pre", "post", "fail"]);
@@ -91,6 +93,9 @@ export async function startReceiver(opts: {
   // Digests have equal lengths, which timingSafeEqual requires.
   const isAuthorised = (token: unknown) => typeof token === "string" && timingSafeEqual(digest(token), expected);
 
+  /** Answers to the demo command that have not been sent. */
+  const answering = new Set<Promise<void>>();
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const answer = (status: number) => {
       if (req.readableEnded) return void res.writeHead(status).end();
@@ -113,6 +118,9 @@ export async function startReceiver(opts: {
     if (body === null) return answer(413);
 
     if (req.url === "/demo") {
+      const sent = new Promise<void>((done) => res.once("close", done));
+      answering.add(sent);
+      void sent.then(() => answering.delete(sent));
       const { ok, message } = await opts.onDemo();
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok, message }));
       return;
@@ -152,7 +160,14 @@ export async function startReceiver(opts: {
       new Promise((resolve) => {
         // Closing twice reports an error, but the server is closed all the same.
         server.close(() => resolve());
-        server.closeAllConnections();
+        if (answering.size === 0) return server.closeAllConnections();
+        // Who asked for the demo is told how it ended before being cut off.
+        const cut = () => {
+          clearTimeout(grace);
+          server.closeAllConnections();
+        };
+        const grace = setTimeout(cut, CLOSE_GRACE_MS);
+        void Promise.all(answering).then(cut);
       }),
   };
 }

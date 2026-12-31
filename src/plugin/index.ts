@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { basename, isAbsolute, resolve } from "node:path";
+import { basename } from "node:path";
 import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
 import type { HookEvent } from "../shared/types";
 import { createCrew } from "./crew";
-import { createDemo } from "./demo";
+import { appFile, createDemo } from "./demo";
 import { describeFile, hidesCreateElement, redirectCreateElement } from "./elements";
-import { isInside, isRelevant, pagePath, realish } from "./filter";
+import { isRelevant, pagePath, realish } from "./filter";
 import { createHold } from "./hold";
 import { CLIENT_ID, ORIGIN_ID, ORIGIN_IMPORT } from "./origin";
 import { startReceiver } from "./receiver";
@@ -66,11 +66,7 @@ async function connect(server: ViteDevServer) {
   const demo = createDemo({
     ask: () => ws.send("pagecrew:demo", {}),
     apply: crew.apply,
-    toAbsolute: (file) => {
-      if (isAbsolute(file)) return null;
-      const path = realish(resolve(root, file));
-      return path !== root && isInside(root, path) ? path : null;
-    },
+    toAbsolute: (file) => appFile(root, file),
   });
   ws.on("pagecrew:demo-files", (data) => demo.files(data?.files));
 

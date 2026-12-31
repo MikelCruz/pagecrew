@@ -1,8 +1,11 @@
-import { resolve } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentView, HookEvent } from "../shared/types";
 import { createCrew } from "./crew";
-import { buildDemo, createDemo } from "./demo";
+import { appFile, buildDemo, createDemo } from "./demo";
+import { startReceiver } from "./receiver";
 
 const FILES = ["/app/A.jsx", "/app/B.jsx", "/app/C.jsx", "/app/D.jsx", "/app/E.jsx"];
 const NO_PAGE = "Open your app in the browser first.";
@@ -119,6 +122,49 @@ describe("createDemo", () => {
     expect(names[1]).toEqual(names[0]);
   });
 
+  function setupCrew() {
+    const crew = createCrew({ now: Date.now, toRelative: (file) => file, onChange: (agents) => void states.push(agents) });
+    return { crew, demo: createDemo({ ask: () => {}, apply: (event) => void crew.apply(event), toAbsolute }) };
+  }
+  const real = (session: string): HookEvent => ({ v: 1, kind: "pre", sessionId: session, cwd: root, tool: "Read", file: "A.jsx" });
+
+  async function tour(demo: ReturnType<typeof createDemo>): Promise<void> {
+    const answer = demo.start();
+    demo.files(["A.jsx"]);
+    await answer;
+    await vi.advanceTimersByTimeAsync(12_000);
+  }
+
+  it("takes no names from the agents that come after it", async () => {
+    const { crew, demo } = setupCrew();
+    await tour(demo);
+    await tour(demo);
+
+    expect(crew.apply(real("s1"))?.name).toBe("Ada");
+  });
+
+  it("never repeats a name on screen next to a real agent", async () => {
+    const { crew, demo } = setupCrew();
+    expect(crew.apply(real("s1"))?.name).toBe("Ada");
+    await tour(demo);
+    await tour(demo);
+
+    for (const agents of states) expect(new Set(agents.map(({ name }) => name)).size).toBe(agents.length);
+    expect(Math.max(...states.map((agents) => agents.length))).toBe(4);
+    expect(crew.apply(real("s2"))?.name).toBe("Linus");
+  });
+
+  it("ignores a list with a path too long to be one", async () => {
+    const seen: string[] = [];
+    const demo = createDemo({ ask: () => {}, apply: () => {}, toAbsolute: (file) => (seen.push(file), file) });
+    const answer = demo.start();
+    demo.files(["A.jsx", "a/".repeat(3_000)]);
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(await answer).toMatchObject({ ok: false });
+    expect(seen).toEqual([]);
+  });
+
   it("gives up after 3 s if no page answers, and can start again", async () => {
     const demo = setup();
     const answer = demo.start();
@@ -201,5 +247,51 @@ describe("createDemo", () => {
     await vi.advanceTimersByTimeAsync(15_000);
 
     expect(applied).toEqual([]);
+  });
+});
+
+describe("appFile", () => {
+  let base: string;
+  let root: string;
+
+  beforeAll(() => {
+    base = realpathSync.native(mkdtempSync(join(tmpdir(), "pagecrew-demo-")));
+    root = join(base, "app");
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(base, "outside.jsx"), "");
+    symlinkSync(join(base, "outside.jsx"), join(root, "src", "link.jsx"));
+  });
+  afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+  it("gives the absolute path of a file of the app", () => {
+    expect(appFile(root, "src/A.jsx")).toBe(join(root, "src", "A.jsx"));
+  });
+
+  it.each(["../../x", "/etc/passwd", "src/../../x", "", ".", "src/..", "src/link.jsx"])("refuses %j", (file) => {
+    expect(appFile(root, file)).toBeNull();
+  });
+
+  it("refuses an absolute path inside the root", () => {
+    expect(appFile(root, join(root, "src", "A.jsx"))).toBeNull();
+  });
+});
+
+describe("closing while the demo waits for the page", () => {
+  it("answers the command, without holding up the close", async () => {
+    const token = "a".repeat(64);
+    let asked!: () => void;
+    const waiting = new Promise<void>((done) => (asked = done));
+    const demo = createDemo({ ask: () => asked(), apply: () => {}, toAbsolute: (file) => file });
+    const receiver = await startReceiver({ token, onEvent: () => {}, onDemo: demo.start });
+    const response = fetch(`http://127.0.0.1:${receiver.port}/demo`, { method: "POST", headers: { "X-Pagecrew-Token": token } });
+    const answer = response.then((r) => r.json()).catch(() => "cut off");
+    await waiting;
+
+    const from = performance.now();
+    demo.stop();
+    await receiver.close();
+
+    expect(performance.now() - from).toBeLessThan(200);
+    expect(await answer).toEqual({ ok: false, message: "The dev server closed." });
   });
 });

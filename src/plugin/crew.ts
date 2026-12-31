@@ -1,3 +1,4 @@
+import { DEMO_SESSION } from "../shared/demo";
 import type { AgentView, HookEvent } from "../shared/types";
 
 export const NAMES: readonly string[] = [
@@ -115,7 +116,8 @@ export function createCrew(opts: {
       const member = live.get(key);
       if (!member) continue;
       live.delete(key);
-      departed.set(key, member.slot);
+      // A demo agent claims no name: real ones are to get the same as without a demo.
+      if (!key.startsWith(`${DEMO_SESSION}/`)) departed.set(key, member.slot);
       removed = { ...member.view };
     }
     if (removed) changed();

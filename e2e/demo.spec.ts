@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { requireCombo } from "./combo";
-import { combo, type Server, warmUp } from "./harness";
+import { CLIENT_URL, combo, type Server, warmUp } from "./harness";
 
 const NO_SERVER = "No running Vite server with pagecrew found here. Start your dev server first.";
 const NO_PAGE = "Open your app in the browser first.";
@@ -90,18 +90,66 @@ test("three demo cursors tour the page and leave, and no file changes", async ({
   expect(hashes()).toEqual(before);
 });
 
-test("saving the file a demo agent is editing takes no longer", async ({ page }) => {
-  test.setTimeout(120_000);
-  const files = readdirSync(join(root, "src/components")).map((name) => `src/components/${name}`);
-  const sent: string[] = [];
-  page.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => sent.push(String(payload))));
+for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+  test(`the tour stays on what is on screen, ${viewport.width} px wide`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(viewport);
+    const offered: string[][] = [];
+    page.on("websocket", (socket) =>
+      socket.on("framesent", ({ payload }) => {
+        const text = String(payload);
+        if (text.includes('"pagecrew:demo-files"')) offered.push(JSON.parse(text).data.files);
+      }),
+    );
+    await open(page);
+
+    expect(await demo()).toMatchObject({ code: 0 });
+    expect(offered).toHaveLength(1);
+    expect(offered[0].length).toBeGreaterThanOrEqual(3);
+    const away = await page.evaluate(
+      async ({ files, clientUrl }) => {
+        const { resolveFile } = await import(clientUrl);
+        const inView = (element: Element) => {
+          const { left, top, right, bottom, width, height } = element.getBoundingClientRect();
+          return width > 0 && height > 0 && right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
+        };
+        return files.filter((file) => !(resolveFile(file) as Element[][]).some((group) => group.some(inView)));
+      },
+      { files: offered[0], clientUrl: CLIENT_URL },
+    );
+    expect(away).toEqual([]);
+
+    // Cursors alone would not show that anything is framed.
+    const framed = new Set<string>();
+    await expect(async () => {
+      for (const agent of await page.locator('[data-part="frame"]:not([data-kind="copy"]):visible').all()) {
+        framed.add((await agent.getAttribute("data-agent", { timeout: 100 }).catch(() => null)) ?? "");
+      }
+      framed.delete("");
+      expect(framed.size).toBe(3);
+    }).toPass({ timeout: 10_000, intervals: [100] });
+    await expect(page.locator(CURSOR)).toHaveCount(0, { timeout: 15_000 });
+  });
+}
+
+// An edit of the demo must not hold back the save of the same file: each one is saved just as
+// its edit starts, while the cursor is still on its way, and compared with saves of no demo.
+test("saving a file a demo agent is editing takes no longer", async ({ page }) => {
+  test.setTimeout(150_000);
+  const received: { at: number; text: string }[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framereceived", ({ payload }) => received.push({ at: performance.now(), text: String(payload) })),
+  );
   await open(page);
+  const files = ["components", "sections"].flatMap((dir) =>
+    readdirSync(join(root, "src", dir)).map((name) => `src/${dir}/${name}`),
+  );
 
   /** From writing the file until the page is told. */
   async function timeSave(file: string): Promise<number> {
     const path = join(root, file);
     const original = readFileSync(path, "utf8");
-    const updates = () => sent.filter((text) => text.includes('"type":"update"')).length;
+    const updates = () => received.filter(({ text }) => text.includes('"type":"update"')).length;
     const before = updates();
     const from = performance.now();
     try {
@@ -110,27 +158,50 @@ test("saving the file a demo agent is editing takes no longer", async ({ page })
       return performance.now() - from;
     } finally {
       writeFileSync(path, original);
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(400);
     }
   }
 
-  const editing = () => {
-    const state = sent.findLast((text) => text.includes('"pagecrew:state"'));
-    const agents: { action: string; phase: string; file: string }[] = state ? JSON.parse(state).data.agents : [];
-    return agents.find(({ action, phase, file }) => action === "edit" && phase === "active" && files.includes(file));
-  };
+  let last = 0;
+  /** The file of an edit that has just started, once for each. */
+  function starting(): string | undefined {
+    const state = received.findLast(({ text }) => text.includes('"pagecrew:state"'));
+    if (!state || performance.now() - state.at > 100) return;
+    const agents: { action: string; phase: string; file: string; seq: number }[] = JSON.parse(state.text).data.agents;
+    const fresh = agents.find(
+      ({ action, phase, file, seq }) => action === "edit" && phase === "active" && seq > last && files.includes(file),
+    );
+    if (fresh) last = fresh.seq;
+    return fresh?.file;
+  }
 
   // Vite is slower the first time it sees each file change.
   for (const file of files) await timeSave(file);
-  expect(await demo()).toMatchObject({ code: 0 });
-  await expect.poll(editing, { intervals: [10], timeout: 10_000 }).toBeDefined();
-  const file = editing()!.file;
-  const during = await timeSave(file);
-  await expect(page.locator(CURSOR)).toHaveCount(0, { timeout: 15_000 });
-  const without = await timeSave(file);
+  const saved: string[] = [];
+  const during: number[] = [];
+  for (let run = 0; run < 2; run++) {
+    last = 0;
+    expect(await demo()).toMatchObject({ code: 0 });
+    const end = performance.now() + 9_500;
+    while (performance.now() < end) {
+      const file = starting();
+      if (!file) await page.waitForTimeout(5);
+      else {
+        saved.push(file);
+        during.push(await timeSave(file));
+      }
+    }
+    await expect(page.locator(CURSOR)).toHaveCount(0, { timeout: 15_000 });
+  }
+  expect(during.length).toBeGreaterThanOrEqual(5);
+  const without: number[] = [];
+  for (const file of saved) without.push(await timeSave(file));
 
-  console.log(`save of ${file}: ${during.toFixed(0)} ms during the demo, ${without.toFixed(0)} ms without`);
-  expect(during - without).toBeLessThan(100);
+  const median = (times: number[]) => times.toSorted((a, b) => a - b)[Math.floor(times.length / 2)];
+  console.log(
+    `median save of ${saved.length}: ${median(during).toFixed(0)} ms during the demo, ${median(without).toFixed(0)} ms without`,
+  );
+  expect(median(during) - median(without)).toBeLessThan(100);
 });
 
 test("without a page it says to open the app", async () => {

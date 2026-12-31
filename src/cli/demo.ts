@@ -29,7 +29,10 @@ async function ask({ port, token }: ServerEntry, signal: AbortSignal): Promise<A
 /** Starts the demo on the servers of this folder, and returns the exit code. */
 export async function demo(io: CliIo): Promise<number> {
   const cwd = realish(io.cwd);
-  const here = listServers().filter(({ root }) => isInside(root, cwd) || isInside(cwd, root));
+  const servers = listServers();
+  // Those below only count if no app holds this folder: a broad one would start them all.
+  const holding = servers.filter(({ root }) => isInside(root, cwd));
+  const here = holding.length > 0 ? holding : servers.filter(({ root }) => isInside(cwd, root));
 
   // One that starts is enough: stop waiting for the others. Not `AbortSignal.any`, which the
   // first releases of Node 20 lack.

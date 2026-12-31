@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { DEMO_FILES_LIMIT } from "../shared/demo";
+import { isAbsolute, resolve } from "node:path";
+import { DEMO_FILES_LIMIT, DEMO_SESSION } from "../shared/demo";
 import type { HookEvent, Tool } from "../shared/types";
+import { isInside, realish } from "./filter";
 
-const SESSION = "pagecrew-demo";
+/** Longer than this is no path, and takes long to resolve. */
+const MAX_PATH = 4_096;
 /** How long the page has to say what it shows. */
 const ASK_MS = 3_000;
 /** Between one agent coming in and the next. */
@@ -32,7 +35,7 @@ export function buildDemo(files: string[]): DemoStep[] {
   if (files.length === 0) return [];
   const run = randomUUID();
   const base = (agent: number) =>
-    ({ v: 1, sessionId: SESSION, cwd: "", agentId: `demo-${agent + 1}`, agentType: "demo" }) as const;
+    ({ v: 1, sessionId: DEMO_SESSION, cwd: "", agentId: `demo-${agent + 1}`, agentType: "demo" }) as const;
 
   const calls = PLANS.flatMap((plan, agent) => {
     let at = agent * STAGGER_MS;
@@ -72,6 +75,13 @@ export function buildDemo(files: string[]): DemoStep[] {
   return steps.sort((a, b) => a.at - b.at);
 }
 
+/** The file that a page names by its path from the root, or null if it is not one of the app. */
+export function appFile(root: string, file: string): string | null {
+  if (isAbsolute(file)) return null;
+  const path = realish(resolve(root, file));
+  return path !== root && isInside(root, path) ? path : null;
+}
+
 interface Answer {
   ok: boolean;
   message: string;
@@ -91,6 +101,7 @@ export function createDemo(opts: {
   toAbsolute(file: string): string | null;
 }) {
   let running = false;
+  let closed = false;
   let timers: NodeJS.Timeout[] = [];
   let waiting: { answer(value: Answer): void; empty: boolean } | undefined;
 
@@ -106,6 +117,7 @@ export function createDemo(opts: {
   }
 
   function start(): Promise<Answer> {
+    if (closed) return Promise.resolve(CLOSED);
     if (running) return Promise.resolve(RUNNING);
     running = true;
     return new Promise((answer) => {
@@ -118,7 +130,7 @@ export function createDemo(opts: {
   /** What a page answered. Anything can write it. */
   function files(list: unknown): void {
     if (!waiting || !Array.isArray(list) || list.length > DEMO_FILES_LIMIT) return;
-    if (!list.every((file) => typeof file === "string")) return;
+    if (!list.every((file) => typeof file === "string" && file.length <= MAX_PATH)) return;
     const known = list.map(opts.toAbsolute).filter((file) => file !== null);
     // Another tab may still have something to show.
     if (known.length === 0) return void (waiting.empty = true);
@@ -132,7 +144,9 @@ export function createDemo(opts: {
     });
   }
 
+  /** For good: the server is closing. */
   function stop(): void {
+    closed = true;
     if (waiting) settle(CLOSED);
     for (const timer of timers) clearTimeout(timer);
     timers = [];
