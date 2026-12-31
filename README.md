@@ -10,7 +10,7 @@ Works with Claude Code. Not affiliated with or endorsed by Anthropic.
 
 ## Install
 
-Needs Node 20 or later, Vite 5 to 8 and React 18 or 19, on macOS or Linux (see [what has been tested](#what-has-been-tested)).
+Needs Node 20 or later, Vite 5 to 8 and React 18 or 19. Tested on macOS only (see [what has been tested](#what-has-been-tested)).
 
 ```sh
 npm i -D pagecrew
@@ -90,7 +90,7 @@ Claude Code reads the hooks of the folder where it is started, so run `init` the
 - **A frame can be missing.** The cursor still shows, but waits at the side. This is common for files that only pass on what they receive, only provide a context, or render only text or nothing.
 - **A frame can show over something you cannot see:** a component that is only partly covered, hidden by `clip-path`, covered by a layer with `pointer-events: none`, or in the lower of two stacked modals.
 - A component used only as a background behind other content may get no frame.
-- A component covered by an invisible click catcher is treated as covered. After a cover goes away, a cursor may stay at the side until the agent's next step.
+- A component under an invisible click catcher is treated as covered. When the copies of a component are covered, its cursor may stay at the side until the agent's next step.
 - Cards that your app adds by its own state are outlined only from the next agent event.
 - Changes made through Bash (`sed`, scripts, `git`) are not seen. Only `Read`, `Edit` and `Write` are.
 - Agents working in another git worktree do not show up.
