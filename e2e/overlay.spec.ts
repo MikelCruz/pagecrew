@@ -456,6 +456,24 @@ test(`no frame is painted over a name or an arrow (${combo})`, async ({ browser 
   expect(painted.layered).toBe(0);
 });
 
+test(`a file name stays in a window that shrinks under its frame (${combo})`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
+  const page = await context.newPage();
+  const outside = await watchNames(page);
+  await page.goto(app.url);
+  await expect(page.locator("#visit")).toBeVisible();
+  // Held by its left side, so the frame stays as it is while the window loses its right part.
+  await page.addStyleTag({ content: ".step:first-child{position:fixed;left:300px;top:200px;width:40px;height:40px;overflow:hidden}" });
+  await hook("PreToolUse");
+  await landed(page);
+  await expect(frame(page)).toBeVisible();
+  expect(await outside()).toEqual([]);
+  await page.setViewportSize({ width: 350, height: 600 });
+  await page.waitForTimeout(400);
+  await expect(frame(page)).toBeVisible();
+  expect((await outside()).filter((found) => found.includes(" label:"))).toEqual([]);
+});
+
 for (const width of [375, 1280]) {
   test(`three agents on one component do not cover each other at ${width} px (${combo})`, async ({ browser }) => {
     const tab = await openTab(browser, { viewport: { width, height: 720 } });
@@ -1026,6 +1044,15 @@ for (const width of [375, 1100, 1280]) {
         .step{position:fixed!important;right:0;top:200px;width:150px;height:60px;overflow:hidden}
         footer{position:fixed!important;left:0;bottom:0;width:120px;height:30px;overflow:hidden}`,
     });
+    // Only one card shows: the others, piled on it, would cover it.
+    await page.locator(".card").evaluateAll((cards) => cards.slice(1).forEach((card) => ((card as HTMLElement).style.visibility = "hidden")));
+    // The frame in the corner itself, where its file name has the least room.
+    await hook("PreToolUse", { file: CARD });
+    await expect(frame(page)).toBeVisible();
+    const corner = (await frame(page).boundingBox())!;
+    const size = await page.evaluate(() => ({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight }));
+    expect(Math.abs(corner.x + corner.width - size.w)).toBeLessThanOrEqual(2);
+    expect(Math.abs(corner.y + corner.height - size.h)).toBeLessThanOrEqual(2);
     for (const file of [STEP, CARD, FOOTER, STEP, CSS, CARD, LOGO, STEP]) {
       await hook("PreToolUse", { file });
       await page.waitForTimeout(350);
