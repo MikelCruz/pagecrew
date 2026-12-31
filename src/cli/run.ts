@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
+import { demo } from "./demo";
 import { diffLines } from "./diff";
 import { assertWritable, readSettingsFile, writeSettingsFile } from "./file";
 import {
@@ -30,6 +31,7 @@ const HELP = `Usage: pagecrew <command>
 
   init [--yes]  Add pagecrew's hooks to .claude/settings.local.json in this folder
   remove        Take them out again
+  demo          Show simulated agents on the open page (dev server running)
 
   --yes         Write without asking
   --help        Show this help`;
@@ -169,6 +171,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
     io.out(HELP);
     return 0;
   }
+  if (command === "demo" && options.length === 0) return demo(io);
   try {
     if (command === "init" && options.every((option) => option === "--yes")) return await init(options.length > 0, io);
     if (command === "remove" && options.length === 0) return remove(io);

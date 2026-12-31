@@ -93,7 +93,7 @@ describe("help", () => {
     expect(await cli(args)).toBe(0);
     expect(out).toContain("init");
     expect(out).toContain("remove");
-    expect(out).not.toContain("demo");
+    expect(out).toContain("demo");
     expect(existsSync(file)).toBe(false);
   });
 

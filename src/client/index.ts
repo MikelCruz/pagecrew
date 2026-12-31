@@ -2,8 +2,11 @@
 import type { AgentView } from "../shared/types";
 import { createOverlay } from "./overlay";
 import { resolveFile } from "./resolve";
+import { tourFiles } from "./tour";
 
 export { listRenderedFiles, resolveFile } from "./resolve";
+
+const HIDDEN_ANSWER_MS = 500;
 
 // Missing if the server has hot updates turned off.
 const hot = import.meta.hot;
@@ -36,6 +39,13 @@ if (hot) {
     overlay.destroy();
     overlay = show();
     overlay.update(agents);
+  });
+
+  hot.on("pagecrew:demo", () => {
+    const answer = () => send("pagecrew:demo-files", { files: tourFiles() });
+    // The first list wins, so a tab nobody is looking at lets a visible one go first.
+    if (document.visibilityState === "visible") answer();
+    else setTimeout(answer, HIDDEN_ANSWER_MS);
   });
 
   /** The server counts on this tab only once it knows its status. */

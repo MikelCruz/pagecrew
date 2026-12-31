@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import type { Plugin, ResolvedConfig, ViteDevServer } from "vite";
 import type { HookEvent } from "../shared/types";
 import { createCrew } from "./crew";
+import { createDemo } from "./demo";
 import { describeFile, hidesCreateElement, redirectCreateElement } from "./elements";
-import { isRelevant, pagePath, realish } from "./filter";
+import { isInside, isRelevant, pagePath, realish } from "./filter";
 import { createHold } from "./hold";
 import { CLIENT_ID, ORIGIN_ID, ORIGIN_IMPORT } from "./origin";
 import { startReceiver } from "./receiver";
@@ -61,6 +62,18 @@ async function connect(server: ViteDevServer) {
     if (isEdit && kind === "pre") hold.expect(file, view.id, view.seq, toolUseId);
   }
 
+  // Straight to the crew: what goes through `onEvent` can hold back a save.
+  const demo = createDemo({
+    ask: () => ws.send("pagecrew:demo", {}),
+    apply: crew.apply,
+    toAbsolute: (file) => {
+      if (isAbsolute(file)) return null;
+      const path = realish(resolve(root, file));
+      return path !== root && isInside(root, path) ? path : null;
+    },
+  });
+  ws.on("pagecrew:demo-files", (data) => demo.files(data?.files));
+
   ws.on("pagecrew:hello", (_data, client) => client.send("pagecrew:state", { agents: crew.snapshot() }));
   ws.on("pagecrew:status", (data, client) => {
     if (data?.visible === true && data.reduced === false) watching.add(client);
@@ -74,7 +87,7 @@ async function connect(server: ViteDevServer) {
   const receiver = await startReceiver({
     token,
     onEvent,
-    onDemo: async () => ({ ok: false, message: "The demo is not available yet." }),
+    onDemo: demo.start,
   });
   let unregister: () => void;
   try {
@@ -90,6 +103,7 @@ async function connect(server: ViteDevServer) {
   const closeWatcher = watcher.close;
   watcher.close = async () => {
     clearInterval(sweeper);
+    demo.stop();
     unregister();
     await Promise.all([closeWatcher.call(watcher), receiver.close()]);
   };
