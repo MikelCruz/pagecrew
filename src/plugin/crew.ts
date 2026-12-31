@@ -23,6 +23,9 @@ export function agentKey(e: Pick<HookEvent, "sessionId" | "agentId">): string {
   return e.agentId === undefined ? e.sessionId : `${e.sessionId}/${e.agentId}`;
 }
 
+/** Ada, Ada 2, ...: the names kept for main agents. */
+const isAda = (slot: number) => slot % NAMES.length === 0;
+
 function slotName(slot: number): string {
   const series = Math.floor(slot / NAMES.length) + 1;
   const name = NAMES[slot % NAMES.length];
@@ -44,7 +47,8 @@ export function createCrew(opts: {
   const snapshot = (): AgentView[] => Array.from(live.values(), (m) => ({ ...m.view }));
   const changed = () => opts.onChange(snapshot());
 
-  function takeSlot(key: string): number {
+  function takeSlot({ sessionId, agentId }: HookEvent): number {
+    const key = agentKey({ sessionId, agentId });
     const own = departed.get(key);
     if (own !== undefined) {
       departed.delete(key);
@@ -53,18 +57,26 @@ export function createCrew(opts: {
 
     const busy = new Set(Array.from(live.values(), (m) => m.slot));
     const claimed = new Set(departed.values());
+    const free = (slot: number) => !busy.has(slot) && !claimed.has(slot);
+    if (agentId === undefined) {
+      let slot = 0;
+      while (!free(slot)) slot += NAMES.length;
+      return slot;
+    }
+    // The demo has no main agent, and its first one is to be Ada.
+    const allowed = (slot: number) => sessionId === DEMO_SESSION || !isAda(slot);
     for (let slot = 0; slot < NAMES.length; slot++) {
-      if (!busy.has(slot) && !claimed.has(slot)) return slot;
+      if (allowed(slot) && free(slot)) return slot;
     }
     for (const [owner, slot] of departed) {
-      if (slot < NAMES.length) {
+      if (slot < NAMES.length && !isAda(slot)) {
         departed.delete(owner);
         return slot;
       }
     }
 
     let slot = NAMES.length;
-    while (busy.has(slot)) slot++;
+    while (busy.has(slot) || !allowed(slot)) slot++;
     for (const [owner, held] of departed) {
       if (held === slot) departed.delete(owner);
     }
@@ -84,12 +96,13 @@ export function createCrew(opts: {
       toolUseId !== undefined && member?.toolUseId === toolUseId && member.view.phase === "active";
     if (repeated) return null;
 
-    const slot = member?.slot ?? takeSlot(key);
+    const slot = member?.slot ?? takeSlot(e);
     const view: AgentView = {
       id: key,
       name: slotName(slot),
       type: e.agentType ?? member?.view.type ?? (e.agentId === undefined ? "main" : "agent"),
-      color: slot % COLORS,
+      // The shift by series tells Ada and Ada 2 apart.
+      color: (slot + Math.floor(slot / NAMES.length)) % COLORS,
       action: tool === "Read" ? "read" : "edit",
       phase: "active",
       file: opts.toRelative(file),
@@ -142,7 +155,11 @@ export function createCrew(opts: {
       case "session-end": {
         const main = agentKey({ sessionId: e.sessionId });
         const sub = agentKey({ sessionId: e.sessionId, agentId: "" });
-        return stop([...live.keys()].filter((key) => key === main || key.startsWith(sub)));
+        const ofSession = (key: string) => key === main || key.startsWith(sub);
+        const removed = stop([...live.keys()].filter(ofSession));
+        // The session is over: nobody will come back for its names.
+        for (const key of departed.keys()) if (ofSession(key)) departed.delete(key);
+        return removed;
       }
     }
 

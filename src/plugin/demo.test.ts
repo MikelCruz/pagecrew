@@ -143,6 +143,19 @@ describe("createDemo", () => {
     expect(crew.apply(real("s1"))?.name).toBe("Ada");
   });
 
+  it("calls its three agents Ada, Linus and Grace, and leaves Ada to a main agent that comes meanwhile as Ada 2", async () => {
+    const { crew, demo } = setupCrew();
+    const answer = demo.start();
+    demo.files(["A.jsx"]);
+    await answer;
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(crew.snapshot().map(({ name }) => name)).toEqual(["Ada", "Linus", "Grace"]);
+    expect(crew.apply(real("s1"))?.name).toBe("Ada 2");
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(crew.apply(real("s1"))?.name).toBe("Ada 2");
+  });
+
   it("never repeats a name on screen next to a real agent", async () => {
     const { crew, demo } = setupCrew();
     expect(crew.apply(real("s1"))?.name).toBe("Ada");
@@ -151,7 +164,7 @@ describe("createDemo", () => {
 
     for (const agents of states) expect(new Set(agents.map(({ name }) => name)).size).toBe(agents.length);
     expect(Math.max(...states.map((agents) => agents.length))).toBe(4);
-    expect(crew.apply(real("s2"))?.name).toBe("Linus");
+    expect(crew.apply(real("s2"))?.name).toBe("Ada 2");
   });
 
   it("ignores a list with a path too long to be one", async () => {
