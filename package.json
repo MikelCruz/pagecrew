@@ -4,6 +4,12 @@
   "description": "See your coding agents as live cursors on your localhost.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MikelCruz/pagecrew.git"
+  },
+  "homepage": "https://github.com/MikelCruz/pagecrew#readme",
+  "bugs": "https://github.com/MikelCruz/pagecrew/issues",
   "author": "Mikel Cruz",
   "files": [
     "dist"
