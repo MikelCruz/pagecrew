@@ -134,6 +134,7 @@ describe("init", () => {
 
   it("creates the file with --yes, without asking", async () => {
     expect(await cli(["init", "--yes"], { isTTY: false })).toBe(0);
+    expect(out).toContain("This file is personal: keep it out of git.");
     expect(questions).toEqual([]);
     expect(commandIn()).toContain("/tool/pagecrew/dist/hook.js");
     expect(readdirSync(dirname(file))).toEqual(["settings.local.json"]);

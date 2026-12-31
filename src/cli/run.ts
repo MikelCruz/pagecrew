@@ -139,7 +139,7 @@ async function init(yes: boolean, io: CliIo): Promise<number> {
     }
   }
   writeSettingsFile(file, text);
-  io.out(`Wrote ${file.path}.\n\n${VITE_HINT}`);
+  io.out(`Wrote ${file.path}.\nThis file is personal: keep it out of git.\n\n${VITE_HINT}`);
   return 0;
 }
 
