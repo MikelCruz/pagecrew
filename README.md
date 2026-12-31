@@ -18,6 +18,8 @@ Needs Node 20 or later, Vite 5 to 8 and React 18 or 19. Tested on macOS only (se
 npm i -D pagecrew
 ```
 
+With Vite 5, your project needs `"type": "module"` in `package.json`, or a config called `vite.config.mjs`.
+
 Add the plugin to your `vite.config`:
 
 ```js
@@ -36,7 +38,7 @@ Add the hooks, **from the folder where you start Claude Code**:
 npx pagecrew init
 ```
 
-It shows the exact change to `.claude/settings.local.json` and asks before writing (`--yes` skips the question). Then start your dev server, and start or restart Claude Code.
+It shows the exact change to `.claude/settings.local.json` and asks before writing (`--yes` skips the question). This file is personal: keep it out of git. `node` must be available where Claude Code runs. Then start your dev server, and start or restart Claude Code.
 
 ## Try it without agents
 
@@ -60,7 +62,7 @@ Other answers you may get: `No running Vite server with pagecrew found here. Sta
 - The script tells your Vite dev server which file it is.
 - The page finds the elements written in that file and frames them.
 
-A cursor appears with an agent's first file, showing a name and its type, such as `Alan · Explore`. The main agent is `Ada · main`. It leaves when the agent stops, or after 60 seconds without news. A file with nothing to frame, such as a stylesheet, gets a cursor waiting at the side with the file name. A component out of view gets an arrow at the edge; the page does not scroll by itself.
+A cursor appears with an agent's first file, showing a name and its type, such as `Alan · Explore`. The main agent is `Ada · main`. It leaves when the agent stops, or after 60 seconds without news. After Vite restarts, the cursors come back with each agent's next step, and their names may change. A file with nothing to frame, such as a stylesheet, gets a cursor waiting at the side with the file name. A component out of view gets an arrow at the edge; the page does not scroll by itself.
 
 ## Your data
 
