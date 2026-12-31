@@ -61,7 +61,7 @@ img { max-width: 100%; height: auto; }
 .cart { font-weight: 600; }
 
 /* The row gap leaves room for a cursor's name between two sections. */
-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 16px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 38px 16px; }
 
 .hero {
   display: grid;
@@ -79,7 +79,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 16px; }
 .section {
   display: flex;
   flex-direction: column;
-  padding: 30px 22px 42px;
+  padding: 30px 22px 36px;
   border-radius: 6px 6px 14px 14px;
   background: var(--glaze) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='22'%3E%3Cpath d='M0 9Q20 3 42 9T84 10Q94 22 104 11Q130 2 158 10T200 8Q222 3 240 9V22H0Z' fill='%23b08a6b'/%3E%3C/svg%3E") left bottom repeat-x;
 }
@@ -145,10 +145,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 16px; }
 
 .card p { color: var(--soft); }
 .card .price { color: var(--porcelain); }
-.card.card-featured { background: var(--porcelain); color: var(--ink); }
-.card-featured p, .card-featured .price { color: var(--ink); }
-.card-featured .button-ghost { color: var(--ink); }
-.card-featured :focus-visible { outline-color: var(--ink); }
+.card.card-featured { background: var(--iron); }
+.card-featured p { color: #fff; }
 
 .classes-list { grid-template-columns: minmax(0, 1fr); }
 .classes-list > .card {
@@ -157,23 +155,23 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 16px; }
   align-content: center;
   align-items: baseline;
   gap: 2px 16px;
-  padding-block: 12px;
+  padding-block: 9px;
 }
 .classes-list > .card > h3 { grid-area: 1 / 1; }
 .classes-list > .card > p:first-of-type { grid-area: 2 / 1; }
 .classes-list > .card > .price { grid-area: 1 / 2; justify-self: end; }
 .classes-list > .card > p:last-of-type { grid-area: 2 / 2; justify-self: end; }
 .classes-list > .card > .button { grid-area: 3 / 1; justify-self: start; padding-block: 2px; }
-.classes-columns { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.classes-columns { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 
-.quotes-stack { grid-template-columns: minmax(0, 1fr); align-content: space-evenly; }
-.quotes-side { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-content: center; }
+.quotes-stack { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 28px; }
+.quotes-side { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); align-content: center; }
 .quote { padding-block: 8px; }
 .quote blockquote { font-size: 1.15rem; line-height: 1.35; }
 .quote blockquote::before { content: "\201C"; }
 .quote blockquote::after { content: "\201D"; }
 .quote figcaption { margin-top: 8px; color: var(--soft); }
-.quotes-large blockquote { font-size: 1.7rem; }
+.quotes-large blockquote { font-size: 2rem; line-height: 1.25; }
 
 #visit > p { margin-bottom: 16px; font-size: 1.3rem; }
 .hours { display: grid; gap: 8px; max-width: 420px; }
@@ -222,6 +220,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 16px; }
   color: var(--ink);
 }
 
+.modal:focus { outline: none; }
 .modal .button { background: var(--ink); color: var(--porcelain); }
 .modal :focus-visible { outline-color: var(--ink); }
 
@@ -232,7 +231,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 16px; }
   main > #classes { grid-column: 1; }
   main > #notes { grid-column: 2; }
   .steps-row .steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .steps-squares .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Two by two, with the title beside the text, so that it is no taller than the row. */
+  .steps-squares .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .steps-squares .step { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px 8px; }
+  .steps-squares .step strong { flex: none; margin: 0; font-size: 1.05rem; }
+  .steps-squares .step p { font-size: 0.9rem; line-height: 1.35; }
 }
 
 @media (max-width: 600px) {
