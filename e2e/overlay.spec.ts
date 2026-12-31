@@ -435,6 +435,27 @@ test(`the edit frame is still there 1.5 s after a held reload (${combo})`, async
   });
 });
 
+test(`no frame is painted over a name or an arrow (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, { viewport: { width: 800, height: 600 } });
+  await tab.page.addStyleTag({ content: ".step:first-child{position:fixed;inset:12px;z-index:5;background:#fff}" });
+  for (const session of ["s1", "s2"]) await hook("PreToolUse", { session });
+  for (const agent of ["s1", "s2"]) await expect(frame(tab.page, agent)).toBeVisible();
+  for (const agent of ["s1", "s2"]) await landed(tab.page, agent);
+  // The layer ignores the mouse, so what is on top is told by the order of painting.
+  const painted = await tab.page.evaluate(() => {
+    const shadow = document.querySelector("[data-pagecrew]")!.shadowRoot!;
+    const all = [...shadow.querySelectorAll<HTMLElement>("*")];
+    const at = (selector: string) => all.flatMap((element, index) => (element.matches(selector) ? [index] : []));
+    return {
+      lastFrame: Math.max(...at(".frame, .frame *")),
+      firstName: Math.min(...at(".tag, .label, .arrow")),
+      layered: all.filter((element) => element.localName !== "style" && getComputedStyle(element).zIndex !== "auto").length,
+    };
+  });
+  expect(painted.firstName).toBeGreaterThan(painted.lastFrame);
+  expect(painted.layered).toBe(0);
+});
+
 for (const width of [375, 1280]) {
   test(`three agents on one component do not cover each other at ${width} px (${combo})`, async ({ browser }) => {
     const tab = await openTab(browser, { viewport: { width, height: 720 } });

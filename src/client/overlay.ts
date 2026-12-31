@@ -183,7 +183,7 @@ export function createOverlay({
   const reported = new Map<string, { seq: number; hidden: boolean }>();
   let latest: AgentView[] = [];
   let clippers = new WeakMap<Element, Element[]>();
-  let layer: { host: HTMLElement; root: HTMLElement; observer: MutationObserver } | null = null;
+  let layer: { host: HTMLElement; frames: HTMLElement; names: HTMLElement; observer: MutationObserver } | null = null;
   let raf = 0;
   let timers: ReturnType<typeof setTimeout>[] = [];
   let first = true;
@@ -290,8 +290,10 @@ export function createOverlay({
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
     style.textContent = STYLES;
-    const root = element("div", "");
-    shadow.append(style, root);
+    // Every frame is painted before the first name, so none covers a name.
+    const frames = element("div", "");
+    const names = element("div", "");
+    shadow.append(style, frames, names);
     document.documentElement.append(host);
     host.showPopover?.();
 
@@ -311,7 +313,7 @@ export function createOverlay({
     document.addEventListener("visibilitychange", onVisibility);
     addEventListener("resize", onResize);
     import.meta.hot?.on("vite:afterUpdate", onUpdate);
-    return (layer = { host, root, observer });
+    return (layer = { host, frames, names, observer });
   }
 
   function teardown(): void {
@@ -374,7 +376,8 @@ export function createOverlay({
     label.style.setProperty("--c", color);
     label.hidden = true;
     const frame = makeFrame(view.id, color, view.action);
-    build().root.append(frame.root, label, root);
+    build().frames.append(frame.root);
+    build().names.append(label, root);
     const none = { w: 0, h: 0 };
     const unmeasured = { short: none, long: none };
     return {
@@ -814,7 +817,7 @@ export function createOverlay({
       while (agent.copies.length > wanted) agent.copies.pop()!.root.remove();
       while (agent.copies.length < wanted) {
         const copy = makeFrame(agent.view.id, root.style.getPropertyValue("--c"), "copy");
-        layer!.root.prepend(copy.root);
+        layer!.frames.prepend(copy.root);
         agent.copies.push(copy);
       }
       agent.copies.forEach((copy, j) => {
