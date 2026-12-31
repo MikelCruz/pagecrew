@@ -42,7 +42,7 @@ i:nth-of-type(3){left:-5px;bottom:-5px}i:nth-of-type(4){right:-5px;bottom:-5px}
 .arrow{position:absolute;left:-2px;top:-1.5px;width:20px;height:20px;transform-origin:2px 1.5px}
 .arrow svg{display:block;overflow:visible}
 .arrow path{fill:var(--c)}
-.tag{position:absolute;left:0;top:0}
+.tag{position:absolute;left:0;top:0;overflow:hidden}
 .who{display:flex}
 .type{display:inline-block;max-width:min(160px,32vw);overflow:hidden;text-overflow:ellipsis;white-space:pre}
 .compact .type{display:none}

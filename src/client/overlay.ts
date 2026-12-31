@@ -83,6 +83,8 @@ interface Agent {
   cursorRest: Rest | null;
   labelRest: Rest | null;
   compact: boolean;
+  /** The name on its way from compact to full. */
+  widen: { from: number; start: number } | null;
   /** Whether any copy of the current file has been seen. */
   seen: boolean;
   /** Longest the next flight may take; 0 when there is none to make. */
@@ -342,6 +344,7 @@ export function createOverlay({
     agent.labelSize = { w: label.offsetWidth, h: label.offsetHeight };
     label.hidden = hiddenLabel;
     const hiddenFile = cursor.file.hidden;
+    cursor.tag.style.width = "";
     const size = () => ({ w: cursor.tag.offsetWidth, h: cursor.tag.offsetHeight });
     for (const mode of ["full", "compact"] as const) {
       cursor.root.classList.toggle("compact", mode === "compact");
@@ -397,6 +400,7 @@ export function createOverlay({
       cursorRest: null,
       labelRest: null,
       compact: false,
+      widen: null,
       seen: false,
       takeOff: MAX_MS,
       quiet: first,
@@ -715,7 +719,13 @@ export function createOverlay({
         const { box, shown } = boxes[i];
         const off = box !== null && !isInView(box, view.w, view.h);
         const part = !off && shown ? intersect(shown, view) : null;
-        agent.compact = view.w < NARROW && !off && (part === null || rings[i].spread > 0);
+        const compact = view.w < NARROW && !off && (part === null || rings[i].spread > 0);
+        if (compact) agent.widen = null;
+        else if (agent.compact) {
+          const { sizes, file } = agent.cursor;
+          agent.widen = { from: sizes.compact[file.hidden ? "short" : "long"].w, start: now };
+        }
+        agent.compact = compact;
         if (off) targets[i] = atEdge(agent, box, taken, view);
         else if (part) targets[i] = { ...onComponent(agent, around(part, rings[i].spread), taken, view), anchor: keyOf(part) };
         else targets[i] = atSide(agent, taken, view);
@@ -789,7 +799,15 @@ export function createOverlay({
       // A flight may start at the edge of the window or swing past it: the name stays inside,
       // while the tip goes where it goes.
       const size = sizeOf(agent)[file.hidden ? "short" : "long"];
-      move(tag, within(pos.x + offset.x, size.w, view.w) - pos.x, within(pos.y + offset.y, size.h, view.h) - pos.y);
+      let width = size.w;
+      if (agent.widen) {
+        // A name by the edge of the window grows into it, as the full one would not fit where it was.
+        const t = still ? 1 : Math.min(1, (now - agent.widen.start) / SLIDE_MS);
+        width = agent.widen.from + (size.w - agent.widen.from) * t * t * (3 - 2 * t);
+        if (t === 1) agent.widen = null;
+      }
+      setStyle(tag, "width", agent.widen ? `${width.toFixed(1)}px` : "");
+      move(tag, within(pos.x + offset.x, width, view.w) - pos.x, within(pos.y + offset.y, size.h, view.h) - pos.y);
       setStyle(arrow, "transform", `rotate(${rotation.toFixed(3)}rad)`);
 
       const { shown, framed, copies } = boxes[i];

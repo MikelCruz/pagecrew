@@ -474,6 +474,39 @@ test(`a file name stays in a window that shrinks under its frame (${combo})`, as
   expect((await outside()).filter((found) => found.includes(" label:"))).toEqual([]);
 });
 
+test(`a compact name reaches its full size without a jump at 375 px (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, { viewport: { width: 375, height: 720 } });
+  await show(tab.page, ".step");
+  const type = "a-very-long-agent-type-that-does-not-fit-on-a-phone";
+  await hook("PreToolUse", { agent: "long", type });
+  await hook("PreToolUse", { session: "s2" });
+  const long = "s1/long";
+  for (const agent of [long, "s2"]) await landed(tab.page, agent);
+  await expect(cursor(tab.page, long)).toHaveClass(/compact/);
+  await tab.page.waitForTimeout(400);
+  await tab.page.evaluate((agent) => {
+    const tag = document.querySelector("[data-pagecrew]")!.shadowRoot!.querySelector(`[data-agent="${agent}"] .tag`)!;
+    const boxes: number[][] = [];
+    const each = () => {
+      // After the callbacks of the frame, which are the ones that write.
+      setTimeout(() => {
+        const { x, y, width } = tag.getBoundingClientRect();
+        boxes.push([x, y, width]);
+      });
+      if (boxes.length < 60) requestAnimationFrame(each);
+    };
+    requestAnimationFrame(each);
+    Object.assign(window, { boxes });
+  }, long);
+  await hook("Stop", { session: "s2" });
+  await expect(cursor(tab.page, long)).not.toHaveClass(/compact/);
+  await tab.page.waitForTimeout(1_200);
+  const boxes = await tab.page.evaluate(() => (window as unknown as { boxes: number[][] }).boxes);
+  const steps = boxes.slice(1).map(([x], i) => Math.abs(x - boxes[i][0]));
+  expect(boxes[0][0] - boxes.at(-1)![0]).toBeGreaterThan(80);
+  expect(Math.max(...steps)).toBeLessThan(30);
+});
+
 for (const width of [375, 1280]) {
   test(`three agents on one component do not cover each other at ${width} px (${combo})`, async ({ browser }) => {
     const tab = await openTab(browser, { viewport: { width, height: 720 } });
