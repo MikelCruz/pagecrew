@@ -17,7 +17,7 @@ async function ask({ port, token }: ServerEntry, signal: AbortSignal): Promise<A
     const response = await fetch(`http://127.0.0.1:${port}/demo`, {
       method: "POST",
       headers: { "X-Pagecrew-Token": token },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+      signal,
     });
     const { ok, message } = (await response.json()) as Partial<Answer>;
     return response.ok && typeof message === "string" ? { ok: ok === true, message } : null;
@@ -31,8 +31,10 @@ export async function demo(io: CliIo): Promise<number> {
   const cwd = realish(io.cwd);
   const here = listServers().filter(({ root }) => isInside(root, cwd) || isInside(cwd, root));
 
-  // One that starts is enough: stop waiting for the others.
+  // One that starts is enough: stop waiting for the others. Not `AbortSignal.any`, which the
+  // first releases of Node 20 lack.
   const enough = new AbortController();
+  const timeout = setTimeout(() => enough.abort(), TIMEOUT_MS);
   const refusals: string[] = [];
   const started = await Promise.any(
     here.map(async (server) => {
@@ -42,6 +44,7 @@ export async function demo(io: CliIo): Promise<number> {
       throw new Error("Did not start");
     }),
   ).catch(() => null);
+  clearTimeout(timeout);
   enough.abort();
 
   if (started !== null) {
