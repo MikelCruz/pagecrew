@@ -132,7 +132,7 @@ function isKept(given: Given, { type, elementType, memoizedProps, _debugOwner }:
 
 /**
  * The outermost DOM elements an element of a file paints. Undefined when some of them could
- * XX
+ * be content that the component creating it had received, and nothing proves it.
  */
 export function findPainted(store: OriginStore, match: Fiber, file: string, received: Received, code: Code): Painted | undefined {
   const painted: Painted = { elements: [], received: new Set() };
