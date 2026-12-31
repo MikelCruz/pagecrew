@@ -1,6 +1,8 @@
 # pagecrew
 
-<!-- docs/pagecrew.gif goes here -->
+![A sample web page where the cursors of three agents, Linus, Grace and Alan, each frame one section and show its file name while the section changes colour and layout](docs/pagecrew.gif)
+
+A real session: three Claude Code subagents changing three sections at the same time, at normal speed.
 
 See your coding agents as live cursors on your localhost.
 
@@ -76,7 +78,7 @@ A cursor appears with an agent's first file, showing a name and its type, such a
 
 - **In development** it wraps React's JSX runtime and, as Vite serves your `.jsx` and `.tsx` files, adds a few lines and redirects their `createElement` calls. Your files on disk are not touched. The HTML your app renders stays the same; the cursors live in one element of their own.
 - **In `vite build`** nothing: the output is the same with and without the plugin.
-- **Delays.** Agents write their files at once, but the page waits to show an edit until the cursor gets there, 0.7 s at most. Your own save waits up to 0.1 s, only in a file that an agent used in the last minute. If you save just as an agent announces an edit of that same file, your save can be taken for the agent's and wait up to 0.7 s. With no visible tab, or with reduced motion, nothing waits.
+- **Delays.** Agents write their files at once, but the page waits to show an edit until the cursor gets there, 0.7 s at most. Your own save waits up to 0.1 s, only in a file that an agent used in the last minute. If you save just as an agent announces an edit of that same file, your save can be taken for the agent's and wait up to 0.7 s. With no visible tab, or with reduced motion, nothing waits. The hooks run in the background: in one session on one Mac, no edit timed took Claude Code more than 13 ms, with the dev server running, hung or stopped (9 edits of each).
 - **Hooks** go to `.claude/settings.local.json` of the folder where you run `init`. That file is rewritten as formatted JSON; your other settings are kept. Each hook holds an absolute path: after you move or rename the project, run `init` again, which replaces the old entries.
 
 ## Monorepos
@@ -137,7 +139,8 @@ Without workspaces, if pagecrew is installed only in one package, `npx pagecrew 
 
 - Automated browser tests in Chromium on macOS, with these pairs: Vite 5 and 6 with React 18; Vite 7 and 8 with React 19; Vite 8 with React 19 and `plugin-react-swc`.
 - On Node 20, only that the packed package installs, writes its hooks and receives an event (Vite 8, no browser).
-- Not tested: Linux, Windows, Firefox, Safari, real modal or drawer libraries, and a whole session with real Claude Code agents driving this package. The CI workflow has not run yet.
+- One real interactive session on one Mac (Claude Code 2.1.358 with Haiku, Vite 8, React 19, Chromium): a main agent and three subagents. Their reads and edits reached the page, each subagent's frame was on its own section, its changes showed after its cursor had arrived, and agents left when they stopped.
+- Not tested: Linux, Windows, Firefox, Safari, real modal or drawer libraries, longer sessions or other models with real agents, and quitting Claude Code with Ctrl-C. The CI workflow has not run yet.
 
 ## Remove
 
