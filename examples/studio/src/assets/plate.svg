@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#f3ece2"/><path d="M25 110 H175 L150 140 H50 Z" fill="#d9a441"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <ellipse cx="100" cy="156" rx="74" ry="7" fill="#000" opacity=".25"/>
+  <path d="M14 108 H186 Q178 134 148 146 L146 156 H54 L52 146 Q22 134 14 108 Z" fill="#b08a6b"/>
+  <path d="M14 108 H186 Q182 122 170 132 Q156 128 146 138 Q136 150 124 138 Q100 132 76 139 Q64 148 54 138 Q24 130 14 108 Z" fill="#c3912f"/>
+  <ellipse cx="100" cy="108" rx="86" ry="19" fill="#d6a640"/>
+  <ellipse cx="100" cy="109" rx="58" ry="11" fill="#a97a22"/>
+</svg>

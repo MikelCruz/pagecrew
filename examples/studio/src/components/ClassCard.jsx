@@ -1,8 +1,8 @@
 import Button from "./Button.jsx";
 
-export default function ClassCard({ title, when, price, seats }) {
+export default function ClassCard({ title, when, price, seats, featured }) {
   return (
-    <article className="card">
+    <article className={featured ? "card card-featured" : "card"}>
       <h3>{title}</h3>
       <p>{when}</p>
       <p className="price">{price}</p>
