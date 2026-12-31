@@ -8,7 +8,7 @@ import type { ViteDevServer } from "vite";
 import { pickServers, toEvent } from "../src/hook/route";
 import { listServers } from "../src/plugin/registry";
 import { requireCombo } from "./combo";
-import { CLIENT_URL, combo, type Server, warmUp, watchNames } from "./harness";
+import { CLIENT_URL, combo, pauseBetweenSaves, type Server, warmUp, watchNames } from "./harness";
 
 interface LiveServer extends Server {
   server: ViteDevServer;
@@ -160,8 +160,10 @@ async function edit<T>(tab: Tab, file: string, change: (text: string) => string,
     await expect.poll(() => tab.updates.length, { intervals: [10] }).toBeGreaterThan(before);
     return await check();
   } finally {
+    await pauseBetweenSaves();
     writeFileSync(path, original);
     await expect.poll(() => tab.updates.length).toBeGreaterThan(before + 1);
+    await pauseBetweenSaves();
   }
 }
 
@@ -399,6 +401,7 @@ test(`a change that waits goes right after the cursor lands (${combo})`, async (
         seen,
       };
     } finally {
+      await pauseBetweenSaves();
       writeFileSync(path, original);
       await expect.poll(() => tab.updates.length).toBeGreaterThan(1);
       await hook("SessionEnd", { session });

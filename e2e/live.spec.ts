@@ -9,7 +9,7 @@ import { type Browser, type BrowserContextOptions, expect, type Page, test } fro
 import type { InlineConfig, ViteDevServer } from "vite";
 import type { AgentView } from "../src/shared/types";
 import { requireCombo } from "./combo";
-import { CLIENT_URL, combo, type Server, warmUp } from "./harness";
+import { CLIENT_URL, combo, pauseBetweenSaves, type Server, warmUp } from "./harness";
 
 interface LiveServer extends Server {
   server: ViteDevServer;
@@ -160,6 +160,7 @@ async function timeEdit(tab: Tab, { server }: LiveServer, file: string, onChange
     writeFileSync(path, text);
     await expect.poll(() => updates().length, { intervals: [20] }).toBe(before + 1);
     await event;
+    await pauseBetweenSaves();
     return updates()[before].at - seen;
   };
   try {

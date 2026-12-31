@@ -108,6 +108,9 @@ export function resultsFile(name: string): (data: object) => void {
   };
 }
 
+/** On Linux, Vite's file watcher drops a change that comes less than 50 ms after another of the same file. */
+export const pauseBetweenSaves = () => new Promise((resolve) => setTimeout(resolve, 100));
+
 /** Edits the copy in .matrix/, runs `check`, and always puts the file back. */
 export async function withHotEdit<T>(page: Page, root: string, file: string, edit: HotEdit, check: () => Promise<T>): Promise<T> {
   const path = join(root, file);
@@ -123,9 +126,11 @@ export async function withHotEdit<T>(page: Page, root: string, file: string, edi
     expect(await hasMarker(page), `${file} must update without a full reload`).toBe(true);
     return await check();
   } finally {
+    await pauseBetweenSaves();
     writeFileSync(path, original);
     // The next case must not load the edited version.
     await expect(target).toHaveCount(0);
+    await pauseBetweenSaves();
   }
 }
 

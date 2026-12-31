@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { requireCombo } from "./combo";
-import { CLIENT_URL, combo, type Server, warmUp, watchNames } from "./harness";
+import { CLIENT_URL, combo, pauseBetweenSaves, type Server, warmUp, watchNames } from "./harness";
 
 const NO_SERVER = "No running Vite server with pagecrew found here. Start your dev server first.";
 const NO_PAGE = "Open your app in the browser first.";
@@ -201,6 +201,7 @@ test("saving a file a demo agent is editing takes no longer", async ({ page }) =
       await expect.poll(updates, { intervals: [5], timeout: 5_000 }).toBeGreaterThan(before);
       return performance.now() - from;
     } finally {
+      await pauseBetweenSaves();
       writeFileSync(path, original);
       await page.waitForTimeout(400);
     }
