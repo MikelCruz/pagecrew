@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Types, unit tests and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      # Before the unit tests: those of the hook run dist/hook.js.
+      - run: npm run build
+      - run: npm test
+      - run: npm pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: pagecrew-*.tgz
+          if-no-files-found: error
+
+  e2e:
+    name: Browser tests (${{ matrix.combo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        combo: [v5r18, v6r18, v7r19, v8r19, v8r19swc]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: node e2e/matrix.mjs ${{ matrix.combo }}
+      # No retries: some cases compare times, and one that only passes sometimes must be seen.
+      - run: npx playwright test 2>&1 | tee e2e.log
+        shell: bash
+        env:
+          COMBO: ${{ matrix.combo }}
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.combo }}
+          path: |
+            e2e.log
+            e2e/results
+            test-results
+
+  oldest-node:
+    name: Packed package on Node 20
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Only for the script: nothing of the repo is installed or built here.
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: node e2e/installed.mjs pagecrew-*.tgz 2>&1 | tee installed.log
+        shell: bash
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: oldest-node
+          path: installed.log
