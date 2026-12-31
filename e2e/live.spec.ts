@@ -202,6 +202,14 @@ test(`a held change is let go after 700 ms if nobody arrives (${combo})`, async 
   expect(waited).toBeLessThan(MAX_HOLD + SLACK);
 });
 
+test(`an edit that ends long after it was announced is still held (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser, app, { deaf: true });
+  const id = await hook("PreToolUse");
+  await later();
+  await hook("PostToolUse", { id });
+  expect(await timeEdit(tab, app, STEP)).toBeGreaterThan(MAX_HOLD - 20);
+});
+
 test(`a change followed by its event is held too (${combo})`, async ({ browser }) => {
   const tab = await openTab(browser, app, { deaf: true });
   await hook("PreToolUse", { tool: "Read" });
