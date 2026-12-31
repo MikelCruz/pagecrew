@@ -72,7 +72,7 @@ try {
   writeFileSync(join(app, "package.json"), JSON.stringify({ name: "installed", private: true, type: "module" }));
   writeFileSync(join(app, "index.html"), '<!doctype html><body><script type="module" src="/main.js"></script></body>\n');
   writeFileSync(join(app, "main.js"), 'document.body.append("app");\n');
-  exec("npm", ["install", "--no-audit", "--no-fund", "react", "react-dom", "vite"], { env });
+  exec("npm", ["install", "--no-audit", "--no-fund", "react@19", "react-dom@19", "vite@8"], { env });
   exec("npm", ["install", "--no-audit", "--no-fund", "--save-dev", tarball], { env });
   console.log(`Node ${process.version}, vite ${JSON.parse(readFileSync(join(app, "node_modules/vite/package.json"), "utf8")).version}`);
 

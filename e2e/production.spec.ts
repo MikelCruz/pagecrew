@@ -34,7 +34,8 @@ const names = async (command) =>
 let result;
 if (task === "build") {
   await build({ ...config, mode });
-  result = { plugins: await names("build") };
+  const listed = config.plugins.flat(Infinity).map(({ name }) => name).filter((name) => name.startsWith("pagecrew"));
+  result = { listed, plugins: await names("build") };
 } else {
   const server = task === "preview" ? await preview(config) : await (await createServer(config)).listen();
   const response = await fetch(server.resolvedUrls.local[0]);
@@ -89,15 +90,20 @@ for (const mode of ["production", "development"] as const) {
   test(`vite build --mode ${mode} gives the same files with and without pagecrew`, () => {
     const without = join(temp, "without");
     const withIt = join(temp, "with");
-    run({ task: "build", outDir: without, plugin: false, mode });
-    const { plugins } = run({ task: "build", outDir: withIt, plugin: true, mode });
+    // NODE_ENV, and not the mode, is what gets development code into a build.
+    const env: Record<string, string> = mode === "development" ? { NODE_ENV: "development" } : {};
+    run({ task: "build", outDir: without, plugin: false, mode }, env);
+    const { listed, plugins } = run({ task: "build", outDir: withIt, plugin: true, mode }, env);
+    expect(listed, "pagecrew must be in the configuration that Vite filters").toContain("pagecrew");
 
     expect(Object.keys(files(without))).toContain("index.html");
     expect(Object.keys(files(without)).some((name) => name.endsWith(".js"))).toBe(true);
     expect(files(withIt)).toEqual(files(without));
     expect(plugins).toEqual([]);
     for (const name of Object.keys(files(withIt))) {
-      expect(readFileSync(join(withIt, name), "latin1"), name).not.toMatch(/pagecrew/i);
+      // A development build holds the path of each file, and that of this repo has the name in it.
+      const text = readFileSync(join(withIt, name), "latin1").replaceAll(root, "<app>");
+      expect(text, name).not.toMatch(/pagecrew/i);
     }
   });
 }
@@ -111,6 +117,7 @@ test("the same configuration turns pagecrew on for the dev server", () => {
   expect(entries).toHaveLength(1);
 });
 
+// This checks the outcome. The `isPreview` switch is tested in src/plugin/index.test.ts.
 test("vite preview does not turn pagecrew on", () => {
   const outDir = join(temp, "out");
   run({ task: "build", outDir, plugin: true });

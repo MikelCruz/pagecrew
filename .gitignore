@@ -6,3 +6,5 @@ playwright-report/
 *.tgz
 .env*
 e2e/results/
+e2e.log
+installed.log
