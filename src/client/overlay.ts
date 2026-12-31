@@ -323,6 +323,8 @@ export function createOverlay({
     layer.host.remove();
     layer = null;
     candidates = null;
+    showing.clear();
+    modals = [];
     document.removeEventListener("toggle", onToggle, true);
     document.removeEventListener("visibilitychange", onVisibility);
     removeEventListener("resize", onResize);
