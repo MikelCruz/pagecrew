@@ -92,7 +92,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px 16px; }
 .section-title { font-size: 1.6rem; }
 .section-rule { width: 40px; height: 4px; margin: 10px 0 16px; border: 0; background: var(--porcelain); }
 
-.section > .grid { flex: 1; }
+/* Classes and notes fill the height they share. */
+#classes > .grid, #notes > .grid { flex: 1; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
 
 .card, .step {
