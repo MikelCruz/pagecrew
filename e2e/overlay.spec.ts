@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, type BrowserContextOptions, expect, type Page, test } from "@playwright/test";
 import type { ViteDevServer } from "vite";
+import { pickServers, toEvent } from "../src/hook/route";
+import { listServers } from "../src/plugin/registry";
 import { requireCombo } from "./combo";
 import { CLIENT_URL, combo, type Server, warmUp } from "./harness";
 
@@ -76,6 +78,8 @@ interface Tab {
   updates: number[];
   /** Times the state has reached the page. */
   states: number;
+  /** When each state arrived, with the highest `seq` in it. */
+  stateTimes: { seq: number; at: number }[];
   errors: string[];
   warnings: string[];
 }
@@ -83,7 +87,7 @@ interface Tab {
 async function openTab(browser: Browser, options: BrowserContextOptions = {}): Promise<Tab> {
   const context = await browser.newContext(options);
   const page = await context.newPage();
-  const tab: Tab = { page, arrivals: [], updates: [], states: 0, errors: [], warnings: [] };
+  const tab: Tab = { page, arrivals: [], updates: [], states: 0, stateTimes: [], errors: [], warnings: [] };
   let ready = false;
   page.on("pageerror", (error) => tab.errors.push(error.message));
   page.on("console", (message) => {
@@ -100,6 +104,8 @@ async function openTab(browser: Browser, options: BrowserContextOptions = {}): P
       if (String(payload).includes('"pagecrew:state"')) {
         ready = true;
         tab.states++;
+        const agents: { seq: number }[] = JSON.parse(String(payload)).data.agents;
+        tab.stateTimes.push({ seq: Math.max(0, ...agents.map(({ seq }) => seq)), at: performance.now() });
       }
     });
   });
@@ -324,31 +330,95 @@ test(`one arrival per seq, when the flight ends, and a post does not restart it 
   expect(Math.max(...seqs)).toBe(2);
 });
 
+/** Sends what the hook would, without the time Node takes to start, which counts against the 100 ms wait. */
+function post(call: { session: string; file: string }): Promise<void> {
+  const event = toEvent({
+    hook_event_name: "PreToolUse",
+    session_id: call.session,
+    cwd: root,
+    tool_name: "Edit",
+    tool_input: { file_path: join(root, call.file) },
+    tool_use_id: `o${++calls}`,
+  })!;
+  const servers = pickServers(event, listServers());
+  expect(servers).toHaveLength(1);
+  const [{ port, token }] = servers;
+  return fetch(`http://127.0.0.1:${port}/event`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Pagecrew-Token": token },
+    body: JSON.stringify(event),
+  }).then((response) => void expect(response.ok).toBe(true));
+}
+
+/** A held change can only be judged if its event reached the page in time and the page kept drawing. */
+const LATEST_STATE_MS = 100;
+const LONGEST_GAP_MS = 200;
+
 test(`a change that waits goes right after the cursor lands (${combo})`, async ({ browser }) => {
-  const tab = await openTab(browser);
-  await show(tab.page, ".step");
-  // Read first, so that the change waits for its event, and then go far away.
-  await hook("PreToolUse", { tool: "Read" });
-  await hook("PreToolUse", { tool: "Read", file: CSS });
-  await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
-  const path = join(root, STEP);
-  const original = readFileSync(path, "utf8");
-  let seen = 0;
-  app.server.watcher.prependOnceListener("change", () => {
-    seen = performance.now();
-    void hook("PreToolUse");
-  });
-  try {
-    writeFileSync(path, `${original}// held\n`);
-    await expect.poll(() => tab.updates.length, { intervals: [10] }).toBe(1);
-    const arrival = tab.arrivals.find(({ seq }) => seq === 3)!;
-    expect(tab.updates[0]).toBeGreaterThanOrEqual(arrival.at);
-    expect(arrival.at - seen).toBeGreaterThan(150);
-    expect(tab.updates[0] - seen).toBeLessThan(680);
-    expect(tab.updates[0] - arrival.at).toBeLessThan(100);
-  } finally {
-    writeFileSync(path, original);
-  }
+  const attempt = async (session: string) => {
+    const tab = await openTab(browser);
+    await show(tab.page, ".step");
+    // Read first, so that the change waits for its event, and then go far away.
+    await hook("PreToolUse", { tool: "Read", session });
+    await hook("PreToolUse", { tool: "Read", file: CSS, session });
+    await expect(cursor(tab.page, session)).toHaveAttribute("data-place", "side");
+    await tab.page.evaluate(() => {
+      let last = performance.now();
+      Object.assign(window, { gap: 0 });
+      const look = () => {
+        const now = performance.now();
+        const found = window as unknown as { gap: number };
+        found.gap = Math.max(found.gap, now - last);
+        last = now;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const path = join(root, STEP);
+    const original = readFileSync(path, "utf8");
+    let seen = 0;
+    let states = 0;
+    let sent: Promise<void> | undefined;
+    app.server.watcher.prependOnceListener("change", () => {
+      seen = performance.now();
+      states = tab.stateTimes.length;
+      sent = post({ session, file: STEP });
+    });
+    try {
+      writeFileSync(path, `${original}// held\n`);
+      await expect.poll(() => tab.updates.length, { intervals: [10] }).toBe(1);
+      await sent;
+      await expect.poll(() => tab.stateTimes.length).toBeGreaterThan(states);
+      const state = tab.stateTimes[states];
+      const gap = await tab.page.evaluate(() => (window as unknown as { gap: number }).gap);
+      return {
+        state: state.at - seen,
+        gap,
+        arrival: tab.arrivals.find(({ seq }) => seq === state.seq),
+        update: tab.updates[0],
+        seen,
+      };
+    } finally {
+      writeFileSync(path, original);
+      await expect.poll(() => tab.updates.length).toBeGreaterThan(1);
+      await hook("SessionEnd", { session });
+      await tab.page.context().close();
+    }
+  };
+
+  const tries: Awaited<ReturnType<typeof attempt>>[] = [];
+  const met = ({ state, gap }: (typeof tries)[number]) => state <= LATEST_STATE_MS && gap <= LONGEST_GAP_MS;
+  do tries.push(await attempt(`w${tries.length}`));
+  while (!met(tries.at(-1)!) && tries.length < 4);
+  const measured = tries.map(({ state, gap }) => `state ${state.toFixed(0)} ms, gap ${gap.toFixed(0)} ms`).join("; ");
+  const last = tries.at(-1)!;
+  expect(met(last), `never a fair run: ${measured}`).toBe(true);
+  const { arrival, update, seen } = last;
+  expect(arrival, measured).toBeDefined();
+  expect(update).toBeGreaterThanOrEqual(arrival!.at);
+  expect(arrival!.at - seen).toBeGreaterThan(150);
+  expect(update - seen).toBeLessThan(680);
+  expect(update - arrival!.at).toBeLessThan(100);
 });
 
 test(`the edit frame is still there 1.5 s after a held reload (${combo})`, async ({ browser }) => {
@@ -803,6 +873,24 @@ test(`points that fall through a gap to what is around are not a cover (${combo}
   await expect(frame(tab.page)).toBeVisible();
 });
 
+test(`a modal that turns off pointer events on the body is still a cover (${combo})`, async ({ browser }) => {
+  const tab = await openTab(browser);
+  await show(tab.page, ".step");
+  await hook("PreToolUse");
+  await expect(frame(tab.page)).toBeVisible();
+  // As modal libraries do: the whole app inherits it, and only their own layer is hit.
+  await tab.page.addStyleTag({ content: "body{pointer-events:none}" });
+  await tab.page.waitForTimeout(300);
+  await expect(frame(tab.page)).toBeVisible();
+  await expect(copies(tab.page)).toHaveCount(3);
+  await cover(tab.page, "inset:0;pointer-events:auto");
+  await expect(frames(tab.page)).toHaveCount(0);
+  await expect(cursor(tab.page)).toHaveAttribute("data-place", "side");
+  await uncover(tab.page);
+  await expect(frame(tab.page)).toBeVisible();
+  await expect(copies(tab.page)).toHaveCount(3);
+});
+
 test(`a cover inside the same shadow root counts (${combo})`, async ({ browser }) => {
   const tab = await openTab(browser);
   await show(tab.page, ".step");
@@ -870,7 +958,8 @@ test(`hundreds of hidden copies are not looked at on every frame (${combo})`, as
   const tab = await openTab(browser);
   const more = 'products.push(...Array.from({ length: 996 }, (_, i) => ({ ...products[0], id: `x${i}` })));';
   await edit(tab, "src/data/products.js", (text) => `${text}${more}\n`, async () => {
-    await expect(tab.page.locator(".card")).toHaveCount(1002, { timeout: 1000 }).catch(() => {});
+    // The 1000 products, and the three classes, which are cards too.
+    await expect(tab.page.locator(".card")).toHaveCount(1003, { timeout: 20_000 });
     await tab.page.addStyleTag({ content: ".card{visibility:hidden}" });
     for (const session of ["s1", "s2"]) await hook("PreToolUse", { session, file: CARD });
     await tab.page.waitForTimeout(800);

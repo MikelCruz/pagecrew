@@ -29,7 +29,9 @@ function holds(container: Node, node: Node): boolean {
  * around it, which is what a gap in a wrapper gives. Content that cannot be hit says nothing.
  */
 export function isCovered(group: Element[], part: Box): boolean {
-  if (group.every((element) => styleOf(element).pointerEvents === "none")) return false;
+  // Unless the whole app inherits it from the body, as under the modal of a library.
+  const inert = group.every((element) => styleOf(element).pointerEvents === "none");
+  if (inert && styleOf(document.body).pointerEvents !== "none") return false;
   let hits = 0;
   for (const [fx, fy] of POINTS) {
     const hit = hitAt(part.x + part.w * fx, part.y + part.h * fy);
