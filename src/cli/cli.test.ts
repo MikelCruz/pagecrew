@@ -15,9 +15,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isYes, run, type CliIo } from "./run";
-import { commandFor } from "./settings";
+import { addHooks, commandFor, removeHooks } from "./settings";
+
+// The real code, so that a test can make it damage the settings once.
+vi.mock("./settings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./settings")>();
+  return { ...real, addHooks: vi.fn(real.addHooks), removeHooks: vi.fn(real.removeHooks) };
+});
 
 const WARNING = "Run this from the folder where you start Claude Code.";
 const THEIRS = '{\n\t"hooks": {\n\t\t"Stop": [\n\t\t\t{\n\t\t\t\t"hooks": []\n\t\t\t}\n\t\t]\n\t},\n\t"model": "m"\n}\n';
@@ -169,6 +175,42 @@ describe("init", () => {
     expect(read()).toBe("{}");
   });
 
+  it.each([
+    ["a pnpm dlx cache", ["Caches", "pnpm", "dlx", "abc", "node_modules", "pagecrew"]],
+    ["a bunx cache", ["T", "bunx-501-pagecrew@latest", "node_modules", "pagecrew"]],
+    ["a pnpm store", ["global", ".pnpm", "pagecrew@0.1.0", "node_modules", "pagecrew"]],
+  ])("refuses a hook inside %s, but remove still works there", async (_, parts) => {
+    const hookPath = join(base, ...parts, "dist", "hook.js");
+    put(THEIRS);
+    const before = snapshot();
+    expect(await cli(["init", "--yes"], { hookPath })).toBe(1);
+    expect(err).toContain("npm i -D pagecrew");
+    expect(snapshot()).toEqual(before);
+    put(JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: commandFor(hookPath) }] }] } }));
+    expect(await cli(["remove"], { hookPath })).toBe(0);
+    expect(read()).toBe("{}");
+  });
+
+  it.each(["dlx", "my-dlx-app", "bunx-tools", "x.pnpm"])("works from a folder named %s", async (name) => {
+    const hookPath = join(base, name, "pagecrew", "dist", "hook.js");
+    expect(await cli(["init", "--yes"], { hookPath })).toBe(0);
+    expect(commandIn()).toBe(commandFor(hookPath));
+  });
+
+  it("says that it does not support Windows yet", async () => {
+    const before = snapshot();
+    expect(await cli(["init", "--yes"], { platform: "win32" })).toBe(1);
+    expect(err).toContain("does not support Windows yet");
+    expect(snapshot()).toEqual(before);
+  });
+
+  it("warns about the folder before it asks", async () => {
+    mkdirSync(join(base, ".git"));
+    let shown = "";
+    await cli(["init"], { during: () => (shown = out) });
+    expect(shown).toContain(WARNING);
+  });
+
   it("writes a command that sh can run, whatever the path", async () => {
     cwd = join(base, "my app é $HOME `x` \"q\"");
     file = join(cwd, ".claude", "settings.local.json");
@@ -218,6 +260,17 @@ describe("remove", () => {
     expect(read()).toBe(THEIRS);
   });
 
+  it("says which of the user's fields went with an entry", async () => {
+    await cli(["init", "--yes"]);
+    const settings = JSON.parse(read());
+    settings.hooks.Stop[0].hooks[0].statusMessage = "mine";
+    put(JSON.stringify(settings));
+    out = "";
+    expect(await cli(["remove"])).toBe(0);
+    expect(out).toMatch(/Stop: .*statusMessage/);
+    expect(out).not.toMatch(/PreToolUse: .*statusMessage/);
+  });
+
   it("removes without asking and prints what it removed", async () => {
     put(THEIRS);
     await cli(["init", "--yes"]);
@@ -253,6 +306,31 @@ describe("refusals", () => {
     // Without a .claude folder there is nothing to remove.
     if (name !== "a .claude that is a file") expect(await cli(["remove"])).toBe(1);
     expect(snapshot()).toEqual(before);
+  });
+
+  it.each([
+    ["init", addHooks, ["init", "--yes"]],
+    ["remove", removeHooks, ["remove"]],
+  ])("writes nothing if %s would touch what is not ours", async (_, change, args) => {
+    put(`{"model":"m","hooks":{${ours()}}}`);
+    vi.mocked(change).mockImplementationOnce(() => ({}));
+    const before = snapshot();
+    expect(await cli(args)).toBe(1);
+    expect(err).toContain("not pagecrew's");
+    expect(snapshot()).toEqual(before);
+  });
+
+  it.each([0o644, 0o400])("writes nothing if the mode becomes %s while the question is on screen", async (mode) => {
+    put(THEIRS);
+    chmodSync(file, 0o600);
+    let changed: string[] = [];
+    const during = () => {
+      chmodSync(file, mode);
+      changed = snapshot();
+    };
+    expect(await cli(["init"], { answer: true, during })).toBe(1);
+    expect(err).toContain("again");
+    expect(snapshot()).toEqual(changed);
   });
 
   it("leaves a read-only folder as it was", async () => {

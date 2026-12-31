@@ -20,6 +20,8 @@ export interface CliIo {
   out(text: string): void;
   err(text: string): void;
   confirm(question: string): Promise<boolean>;
+  /** `process.platform` unless a test says otherwise. */
+  platform?: string;
 }
 
 export const isYes = (answer: string): boolean => /^y(es)?$/i.test(answer.trim());
@@ -49,14 +51,25 @@ function* upwards(from: string): Generator<string> {
 
 /**
  * The installed package, without resolving links: with pnpm the real path contains the
- * version and breaks on the next update. Null if the only copy is one npx may delete.
+ * version and breaks on the next update. Null if the only copy is at a path that will
+ * stop working.
  */
 function findHook({ cwd, hookPath }: CliIo): string | null {
   for (const dir of upwards(cwd)) {
     const hook = join(dir, "node_modules", "pagecrew", "dist", "hook.js");
     if (existsSync(hook)) return hook;
   }
-  return hookPath.split(sep).includes("_npx") ? null : hookPath;
+  return isPassing(hookPath) ? null : hookPath;
+}
+
+/** In the cache of npx, pnpm dlx or bunx, or in pnpm's store, whose path has the version. */
+function isPassing(path: string): boolean {
+  return path
+    .split(sep)
+    .some(
+      (name, at, all) =>
+        name === "_npx" || name === ".pnpm" || (name === "dlx" && all[at - 1] === "pnpm") || /^bunx-\d+-/.test(name),
+    );
 }
 
 function hasWorkspaces(dir: string): boolean {
@@ -89,10 +102,14 @@ function reportMentions(settings: object, io: CliIo): void {
 }
 
 async function init(yes: boolean, io: CliIo): Promise<number> {
+  if ((io.platform ?? process.platform) === "win32") {
+    io.err("pagecrew init does not support Windows yet. Nothing was written.");
+    return 1;
+  }
   const hookPath = findHook(io);
   if (hookPath === null) {
     io.err(
-      "pagecrew is running from the npx cache, which can be deleted and would leave a broken hook.\n" +
+      "pagecrew is running from a package cache or store, at a path that can disappear and leave a broken hook.\n" +
         "Install it first with `npm i -D pagecrew`, then run `npx pagecrew init` again. Nothing was written.",
     );
     return 1;
@@ -136,7 +153,11 @@ function remove(io: CliIo): number {
   assertOthersUntouched(settings, next);
   assertWritable(file);
   writeSettingsFile(file, formatSettings(next, file.text));
-  io.out(`Removed from ${file.path}:\n${gone.map(([event, command]) => `  ${event}: ${command}`).join("\n")}`);
+  const lines = gone.map(({ event, command, added }) => {
+    const note = added.length > 0 ? ` (with the fields you added: ${added.join(", ")})` : "";
+    return `  ${event}: ${command}${note}`;
+  });
+  io.out(`Removed from ${file.path}:\n${lines.join("\n")}`);
   reportMentions(next, io);
   return 0;
 }

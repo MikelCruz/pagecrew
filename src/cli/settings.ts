@@ -65,12 +65,32 @@ function checked(input: unknown): Settings {
 
 const groupsOf = (hooks: Obj, event: string): Group[] => (Object.hasOwn(hooks, event) ? (hooks[event] as Group[]) : []);
 
-/** Takes our entries out, and only the groups that this leaves empty. */
+const OUR_FIELDS: ReadonlySet<string> = new Set(["type", "command", "async", "timeout"]);
+const addedFields = (entry: Obj) => Object.keys(entry).filter((key) => !OUR_FIELDS.has(key));
+/** Whether the user wrote something on the group, which would go with it. */
+const hasOwnFields = (group: Group) => Object.keys(group).some((key) => key !== "matcher" && key !== "hooks");
+
+/** The entry to write, with the fields the user added to the ones it replaces. */
+function merged(olds: Obj[], entry: Obj): Obj {
+  const added = new Map<string, unknown>();
+  for (const old of olds) {
+    for (const key of addedFields(old)) {
+      if (added.has(key) && JSON.stringify(added.get(key)) !== JSON.stringify(old[key])) {
+        throw new SettingsError(`Two of pagecrew's hooks have a different \`${key}\`: leave only one of them.`);
+      }
+      added.set(key, old[key]);
+    }
+  }
+  // fromEntries, like JSON, keeps a `__proto__` key.
+  return Object.fromEntries([...olds.flatMap(Object.entries), ...Object.entries(entry)]);
+}
+
+/** Takes our entries out, and only the groups that this leaves empty and unmarked. */
 const withoutOurs = (groups: Group[]): Group[] =>
   groups.flatMap((group) => {
     if (!hasOurs(group)) return [group];
     const hooks = group.hooks.filter((entry) => !isOurEntry(entry));
-    return hooks.length > 0 ? [{ ...group, hooks }] : [];
+    return hooks.length > 0 || hasOwnFields(group) ? [{ ...group, hooks }] : [];
   });
 
 export function addHooks(input: unknown, hookPath: string): object {
@@ -78,8 +98,9 @@ export function addHooks(input: unknown, hookPath: string): object {
   const command = commandFor(hookPath);
   const hooks = (settings.hooks ??= {});
   for (const [event, matcher] of EVENTS) {
-    const entry = { type: "command", command, async: true, timeout: 5 };
     const groups = groupsOf(hooks, event);
+    const olds = groups.flatMap((group) => group.hooks.filter(isOurEntry));
+    const entry = merged(olds, { type: "command", command, async: true, timeout: 5 });
     const found = groups.flatMap((group) => group.hooks.filter(isOurEntry).map(() => group));
     const only = found.length === 1 ? found[0] : undefined;
     if (only && only.matcher === matcher) {
@@ -122,7 +143,8 @@ function foreign(input: unknown): string {
       const kept: Group[] = [];
       for (const group of hooks[event] as Group[]) {
         const others = group.hooks.filter((entry) => !isOurEntry(entry));
-        if (others.length > 0 || group.hooks.length === 0) kept.push({ ...group, hooks: others });
+        const marked = Object.keys(group).some((key) => !["matcher", "hooks"].includes(key));
+        if (others.length > 0 || group.hooks.length === 0 || marked) kept.push({ ...group, hooks: others });
       }
       if (kept.length > 0) hooks[event] = kept;
       else delete hooks[event];
@@ -154,13 +176,22 @@ export function mentions(input: unknown): string[] {
   return found;
 }
 
-/** Our commands in the events we use, as `[event, command]`. */
-export function ourHooks(input: unknown): [string, string][] {
+export interface OurHook {
+  event: string;
+  command: string;
+  /** Fields of the entry that pagecrew did not write. */
+  added: string[];
+}
+
+/** Our entries in the events we use. */
+export function ourHooks(input: unknown): OurHook[] {
   const { hooks } = checked(input);
   if (!hooks) return [];
   return [...EVENTS.keys()].flatMap((event) =>
     groupsOf(hooks, event).flatMap((group) =>
-      group.hooks.filter(isOurEntry).map((entry): [string, string] => [event, entry.command as string]),
+      group.hooks
+        .filter(isOurEntry)
+        .map((entry) => ({ event, command: entry.command as string, added: addedFields(entry) })),
     ),
   );
 }

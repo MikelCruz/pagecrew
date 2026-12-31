@@ -136,6 +136,33 @@ describe("removeHooks", () => {
   });
 });
 
+describe("fields the user added", () => {
+  const group = (matcher: string) => ({ matcher, description: "mine", hooks: [entry()] });
+
+  it("keeps a group that has fields of its own", () => {
+    const input = { hooks: { PreToolUse: [group("Read|Edit|Write")] } };
+    expect(remove(input)).toEqual({ hooks: { PreToolUse: [{ ...group("Read|Edit|Write"), hooks: [] }] } });
+    const wrong = { hooks: { PreToolUse: [group("Bash")] } };
+    const out = add(wrong);
+    expect(out.hooks.PreToolUse[0]).toEqual({ ...group("Bash"), hooks: [] });
+    assertOthersUntouched(wrong, out);
+    assertOthersUntouched(input, remove(input));
+    expect(() => assertOthersUntouched(input, {})).toThrow(SettingsError);
+  });
+
+  it("keeps them on our entry, in place or moved", () => {
+    const mine = { ...entry(OLD), statusMessage: "mine" };
+    for (const hooks of [{ Stop: [{ hooks: [mine] }] }, { Stop: [{ matcher: "Bash", hooks: [mine] }] }]) {
+      expect(add({ hooks }).hooks.Stop.at(-1).hooks).toEqual([{ ...entry(), statusMessage: "mine" }]);
+    }
+  });
+
+  it("refuses to merge two of ours that disagree", () => {
+    const hooks = { Stop: [{ hooks: [{ ...entry(), note: 1 }, { ...entry(), note: 2 }] }] };
+    expect(() => add({ hooks })).toThrow(SettingsError);
+  });
+});
+
 describe("what is ours", () => {
   it("is exactly the command we write", () => {
     expect(isOurCommand(`node "${HOOK}"`)).toBe(true);

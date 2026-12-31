@@ -63,7 +63,7 @@ export function writeSettingsFile(before: SettingsFile, data: string): void {
     // The umask applies on creation.
     if (mode !== undefined) chmodSync(temp, mode);
     const now = readSettingsFile(path);
-    if (now.real !== real || now.text !== before.text) {
+    if (now.real !== real || now.text !== before.text || now.mode !== mode) {
       throw new SettingsError(`${path} changed in the meantime. Run the command again.`);
     }
     renameSync(temp, real);
