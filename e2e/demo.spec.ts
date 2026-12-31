@@ -132,8 +132,6 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
   });
 }
 
-// An edit of the demo must not hold back the save of the same file: each one is saved just as
-// its edit starts, while the cursor is still on its way, and compared with saves of no demo.
 for (const viewport of [{ width: 375, height: 667 }, { width: 1100, height: 800 }, { width: 1280, height: 720 }]) {
   test(`no name leaves the window during a demo, ${viewport.width} px wide`, async ({ page }) => {
     test.setTimeout(60_000);
@@ -178,6 +176,8 @@ test("with the product modal open the tour is of what the modal shows", async ({
   await expect(page.locator('[data-pagecrew] [data-part="frame"]:visible').first()).toBeVisible({ timeout: 5_000 });
 });
 
+// An edit of the demo must not hold back the save of the same file: each one is saved just as
+// its edit starts, while the cursor is still on its way, and compared with saves of no demo.
 test("saving a file a demo agent is editing takes no longer", async ({ page }) => {
   test.setTimeout(150_000);
   const received: { at: number; text: string }[] = [];
