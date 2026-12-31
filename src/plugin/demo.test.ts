@@ -201,6 +201,15 @@ describe("createDemo", () => {
     expect(asked).toBe(1);
   });
 
+  it("refuses to start again once stopped", async () => {
+    const ask = vi.fn();
+    const demo = createDemo({ ask, apply: vi.fn(), toAbsolute: (file) => file });
+    demo.stop();
+
+    expect(await demo.start()).toEqual({ ok: false, message: "The dev server closed." });
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it("applies nothing more once stopped", async () => {
     const demo = setup();
     const answer = demo.start();
