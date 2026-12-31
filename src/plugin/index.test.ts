@@ -114,3 +114,25 @@ describe("app files", () => {
     expect(transform("/app/node_modules/lib/Button.jsx")).toBeUndefined();
   });
 });
+
+describe("a file the transform cannot handle", () => {
+  it("is left as it is, without frames, with one warning", () => {
+    const warnings: string[] = [];
+    const plugins = pagecrew();
+    const resolved = plugins[0].configResolved as unknown as (config: object) => void;
+    resolved({ root: "/app", resolve: { preserveSymlinks: true }, logger: { warn: (text: string) => warnings.push(text) } });
+    const transform = plugins[1].transform as unknown as (
+      this: { parse: typeof parseAst },
+      code: string,
+      id: string,
+    ) => { code: string };
+    const source = `export const total = ${Array(20_000).fill("1").join(" + ")};`;
+
+    for (let run = 0; run < 2; run++) {
+      const { code } = transform.call({ parse: parseAst }, source, "/app/src/Sum.tsx");
+      expect(code.startsWith(source)).toBe(true);
+      expect(code).toContain('_pagecrewDefine("/app/src/Sum.tsx", {"functions":{},"parts":{}}, {  }, true);');
+    }
+    expect(warnings).toEqual(["[pagecrew] No frames for /app/src/Sum.tsx: it could not be read."]);
+  });
+});

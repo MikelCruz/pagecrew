@@ -110,6 +110,9 @@ async function connect(server: ViteDevServer) {
 /** Shows coding agents as live cursors on the Vite dev server. */
 export default function pagecrew(): Plugin[] {
   let root = "";
+  let logger: ResolvedConfig["logger"] | undefined;
+  /** Files already said to get no frames. */
+  const unread = new Set<string>();
   // On a restart the new server starts before the old one closes, with this same plugin. The
   // configuration tells them apart: the server object does not, since Vite reuses it.
   const connections = new WeakMap<ResolvedConfig, Awaited<ReturnType<typeof connect>>>();
@@ -120,6 +123,7 @@ export default function pagecrew(): Plugin[] {
       enforce: "pre",
       apply,
       configResolved(config) {
+        logger = config.logger;
         // React notes the real path of each file, unless Vite keeps the links.
         root = toSlashes(config.resolve.preserveSymlinks ? config.root : realish(config.root));
       },
@@ -167,22 +171,33 @@ export default function pagecrew(): Plugin[] {
         if (options?.ssr || /(^|&)(raw|url|worker|sharedworker)\b/.test(query)) return;
         if (file.startsWith("\0") || file.includes("/node_modules/")) return;
         if (!/\.[jt]sx$/.test(file) && !code.includes("jsxDEV(")) return; // MDX, for example.
-        let program: unknown;
-        const parse = (source: string) => (program ??= this.parse(source));
-        const hidden = hidesCreateElement(code, parse);
-        const output = redirectCreateElement(code, file, parse) ?? code;
-        // What was redirected keeps its place, so the tree of the input is still right.
-        const { imports, ...description } = describeFile(output, parse(code));
-        const readers = imports.map((name) => `${name}: () => ${name}`).join(", ");
         // Another query may ask for a part of the file, which is a module of its own.
         const part = query.split("&").filter((name) => name && !/^(t|v|import)(=|$)/.test(name)).join("&");
         const last = part ? `, ${JSON.stringify(`?${part}`)}` : "";
         // At the end, so the source map is still right too.
-        const added = [
-          `import { defineFile as _pagecrewDefine } from ${JSON.stringify(ORIGIN_IMPORT)};`,
-          `_pagecrewDefine(${JSON.stringify(file)}, ${JSON.stringify(description)}, { ${readers} }, ${hidden}${last});`,
-        ];
-        return { code: [output, ...added, ""].join("\n"), map: null };
+        const define = (output: string, description: object, readers: string, hidden: boolean) => {
+          const added = [
+            `import { defineFile as _pagecrewDefine } from ${JSON.stringify(ORIGIN_IMPORT)};`,
+            `_pagecrewDefine(${JSON.stringify(file)}, ${JSON.stringify(description)}, { ${readers} }, ${hidden}${last});`,
+          ];
+          return { code: [output, ...added, ""].join("\n"), map: null };
+        };
+        try {
+          let program: unknown;
+          const parse = (source: string) => (program ??= this.parse(source));
+          const hidden = hidesCreateElement(code, parse);
+          const output = redirectCreateElement(code, file, parse) ?? code;
+          // What was redirected keeps its place, so the tree of the input is still right.
+          const { imports, ...description } = describeFile(output, parse(code));
+          return define(output, description, imports.map((name) => `${name}: () => ${name}`).join(", "), hidden);
+        } catch {
+          // The app must load as it would without pagecrew.
+          if (!unread.has(file)) {
+            unread.add(file);
+            logger?.warn(`[pagecrew] No frames for ${file}: it could not be read.`);
+          }
+          return define(code, { functions: {}, parts: {} }, "", true);
+        }
       },
     },
   ];
