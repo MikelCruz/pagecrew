@@ -8,7 +8,7 @@ import type { ViteDevServer } from "vite";
 import { pickServers, toEvent } from "../src/hook/route";
 import { listServers } from "../src/plugin/registry";
 import { requireCombo } from "./combo";
-import { CLIENT_URL, combo, type Server, warmUp } from "./harness";
+import { CLIENT_URL, combo, type Server, warmUp, watchNames } from "./harness";
 
 interface LiveServer extends Server {
   server: ViteDevServer;
@@ -991,3 +991,29 @@ test(`a hot update of its own file keeps an edit frame (${combo})`, async ({ bro
     await expect(frame(tab.page)).toBeVisible();
   });
 });
+
+for (const width of [375, 1100, 1280]) {
+  test(`no name leaves the window in flights next to the right and bottom edges, ${width} px wide (${combo})`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width, height: 720 } });
+    const page = await context.newPage();
+    const outside = await watchNames(page);
+    await page.goto(app.url);
+    await expect(page.locator("#visit")).toBeVisible();
+    // Components of the app, put against the edges.
+    await page.addStyleTag({
+      content: `.card{position:fixed!important;right:0;bottom:0;width:200px;height:90px;overflow:hidden}
+        .step{position:fixed!important;right:0;top:200px;width:150px;height:60px;overflow:hidden}
+        footer{position:fixed!important;left:0;bottom:0;width:120px;height:30px;overflow:hidden}`,
+    });
+    for (const file of [STEP, CARD, FOOTER, STEP, CSS, CARD, LOGO, STEP]) {
+      await hook("PreToolUse", { file });
+      await page.waitForTimeout(350);
+    }
+    await hook("PreToolUse", { file: CARD, session: "s2" });
+    await page.waitForTimeout(700);
+    await hook("Stop");
+    await hook("Stop", { session: "s2" });
+    await page.waitForTimeout(500);
+    expect(await outside()).toEqual([]);
+  });
+}

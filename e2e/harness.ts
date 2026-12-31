@@ -128,3 +128,39 @@ export async function withHotEdit<T>(page: Page, root: string, file: string, edi
     await expect(target).toHaveCount(0);
   }
 }
+
+/**
+ * Call before the page loads: notes every name and file label of the layer that is not wholly
+ * inside the window, after every frame, also those of cursors that are leaving.
+ */
+export async function watchNames(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript(() => {
+    const found = new Map<string, string>();
+    let seen = 0;
+    const look = () => {
+      const { clientWidth: width, clientHeight: height } = document.documentElement;
+      for (const name of document.querySelector("[data-pagecrew]")?.shadowRoot?.querySelectorAll<HTMLElement>(".tag, .label") ?? []) {
+        const { left, top, right, bottom } = name.getBoundingClientRect();
+        if (right === left) continue;
+        seen++;
+        const out = Math.max(-left, -top, right - width, bottom - height);
+        if (out <= 0.05) continue;
+        const cursor = name.closest<HTMLElement>(".cursor");
+        const state = cursor ? (cursor.dataset.part ? cursor.dataset.place : "leaving") : "label";
+        const key = `${name.textContent} ${state}`;
+        const before = found.get(key);
+        if (!before || out > Number(before.split(" ")[0])) {
+          found.set(key, `${out.toFixed(1)} px: box ${left.toFixed(0)},${top.toFixed(0)} to ${right.toFixed(0)},${bottom.toFixed(0)} in ${width}x${height} ${cursor?.style.transform ?? ""}`);
+        }
+      }
+    };
+    // After the callbacks of the frame, which are the ones that write.
+    const each = () => {
+      setTimeout(look);
+      requestAnimationFrame(each);
+    };
+    requestAnimationFrame(each);
+    Object.assign(window, { namesOutside: () => (seen > 0 ? [...found].map(([key, value]) => `${key}: ${value}`) : ["no name was seen"]) });
+  });
+  return () => page.evaluate(() => (window as unknown as { namesOutside(): string[] }).namesOutside());
+}

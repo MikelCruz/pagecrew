@@ -14,6 +14,7 @@ const READ_MS = 1200;
 const READ_FADE_MS = 300;
 const EDIT_MS = 2000;
 const EXIT_MS = 260;
+const EXIT_DRIFT = { x: 34, y: 46 };
 const MAX_COPIES = 12;
 /** Between the frames of agents on the same component. */
 const RING_GAP = 6;
@@ -409,10 +410,14 @@ export function createOverlay({
     agent.frame.root.remove();
     agent.label.remove();
     agent.copies.forEach((copy) => copy.root.remove());
-    const { root } = agent.cursor;
+    const { root, tag } = agent.cursor;
     if (reduced || hidden()) return root.remove();
+    // It drifts as it goes, but not so far that its name leaves the window.
+    const { right, bottom } = tag.getBoundingClientRect();
+    const x = clamp(document.documentElement.clientWidth - right - 1, 0, EXIT_DRIFT.x);
+    const y = clamp(document.documentElement.clientHeight - bottom - 1, 0, EXIT_DRIFT.y);
     root.removeAttribute("data-part");
-    root.animate?.([{}, { opacity: 0, translate: "34px 46px" }], { duration: EXIT_MS, easing: "ease-out", fill: "forwards" });
+    root.animate?.([{}, { opacity: 0, translate: `${x}px ${y}px` }], { duration: EXIT_MS, easing: "ease-out", fill: "forwards" });
     setTimeout(() => root.remove(), EXIT_MS);
   }
 
@@ -559,6 +564,9 @@ export function createOverlay({
   }
 
   const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+  /** Where a name of this length starts, to be wholly inside. Sizes are whole pixels: one to spare. */
+  const within = (start: number, length: number, room: number) => clamp(start, 1, room - length - 1);
 
   function labelSpot({ w, h }: Size, on: Box, taken: Box[], view: Box, preferred?: number): { box: Box; spot: number } {
     const left = clamp(on.x, 4, view.w - w - 4);
@@ -773,7 +781,10 @@ export function createOverlay({
       root.classList.toggle("compact", agent.compact);
       file.hidden = agent.flight !== null || target.place === "component";
       move(root, pos.x, pos.y);
-      move(tag, offset.x, offset.y);
+      // A flight may start at the edge of the window or swing past it: the name stays inside,
+      // while the tip goes where it goes.
+      const size = sizeOf(agent)[file.hidden ? "short" : "long"];
+      move(tag, within(pos.x + offset.x, size.w, view.w) - pos.x, within(pos.y + offset.y, size.h, view.h) - pos.y);
       setStyle(arrow, "transform", `rotate(${rotation.toFixed(3)}rad)`);
 
       const { shown, framed, copies } = boxes[i];
@@ -792,7 +803,8 @@ export function createOverlay({
         agent.frame.root.classList.toggle("outer", rings[i].inner > 0);
         const { box, spot } = labels[i]!;
         agent.labelRest = settle(agent.labelRest, spot, keyOf(shown!), box, now, still);
-        move(agent.label, agent.labelRest.drawn.x, agent.labelRest.drawn.y);
+        const { x, y } = agent.labelRest.drawn;
+        move(agent.label, within(x, agent.labelSize.w, view.w), within(y, agent.labelSize.h, view.h));
         setStyle(agent.label, "opacity", (open * fade).toFixed(2));
       }
 
