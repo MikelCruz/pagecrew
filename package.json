@@ -2,6 +2,14 @@
   "name": "pagecrew",
   "version": "0.1.0",
   "description": "See your coding agents as live cursors on your localhost.",
+  "keywords": [
+    "vite-plugin",
+    "react",
+    "claude-code",
+    "ai-agents",
+    "coding-agents",
+    "developer-tools"
+  ],
   "type": "module",
   "license": "MIT",
   "repository": {
