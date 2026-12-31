@@ -14,7 +14,7 @@ Works with Claude Code. Not affiliated with or endorsed by Anthropic.
 
 ## Install
 
-Needs Node 20 or later, Vite 5 to 8 and React 18 or 19. Tested on macOS only (see [what has been tested](#what-has-been-tested)).
+Needs Node 20 or later, Vite 5 to 8 and React 18 or 19. Tested on macOS and Linux (see [what has been tested](#what-has-been-tested)).
 
 ```sh
 npm i -D pagecrew
@@ -137,10 +137,10 @@ Without workspaces, if pagecrew is installed only in one package, `npx pagecrew 
 
 ## What has been tested
 
-- Automated browser tests in Chromium on macOS, with these pairs: Vite 5 and 6 with React 18; Vite 7 and 8 with React 19; Vite 8 with React 19 and `plugin-react-swc`.
+- Automated browser tests in Chromium on macOS and Linux, with these pairs: Vite 5 and 6 with React 18; Vite 7 and 8 with React 19; Vite 8 with React 19 and `plugin-react-swc`.
 - On Node 20, only that the packed package installs, writes its hooks and receives an event (Vite 8, no browser).
 - One real interactive session on one Mac (Claude Code 2.1.358 with Haiku, Vite 8, React 19, Chromium): a main agent and three subagents. Their reads and edits reached the page, each subagent's frame was on its own section, its changes showed after its cursor had arrived, and agents left when they stopped.
-- Not tested: Linux, Windows, Firefox, Safari, real modal or drawer libraries, longer sessions or other models with real agents, and quitting Claude Code with Ctrl-C. The CI workflow has not run yet.
+- Not tested: Windows, Firefox, Safari, real modal or drawer libraries, longer sessions or other models with real agents, and quitting Claude Code with Ctrl-C.
 
 ## Remove
 
