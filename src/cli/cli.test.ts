@@ -248,6 +248,7 @@ describe("refusals", () => {
     const before = snapshot();
     expect(await cli(["init", "--yes"])).toBe(1);
     expect(err).toContain("Nothing was written");
+    expect(err).toContain(file);
     expect(snapshot()).toEqual(before);
     // Without a .claude folder there is nothing to remove.
     if (name !== "a .claude that is a file") expect(await cli(["remove"])).toBe(1);

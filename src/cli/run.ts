@@ -75,8 +75,10 @@ function hasRootAbove(cwd: string): boolean {
   return false;
 }
 
+const settingsPath = (cwd: string) => join(cwd, ".claude", "settings.local.json");
+
 function load(cwd: string) {
-  const file = readSettingsFile(join(cwd, ".claude", "settings.local.json"));
+  const file = readSettingsFile(settingsPath(cwd));
   return { file, settings: file.text === null ? {} : parseSettings(file.text) };
 }
 
@@ -150,7 +152,7 @@ export async function run(argv: string[], io: CliIo): Promise<number> {
     if (command === "init" && options.every((option) => option === "--yes")) return await init(options.length > 0, io);
     if (command === "remove" && options.length === 0) return remove(io);
   } catch (error) {
-    io.err(`pagecrew: ${(error as Error).message}\nNothing was written.`);
+    io.err(`pagecrew: cannot change ${settingsPath(io.cwd)}.\n${(error as Error).message}\nNothing was written.`);
     return 1;
   }
   io.err(`pagecrew: unknown command \`${argv.join(" ")}\`.\n\n${HELP}`);
