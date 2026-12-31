@@ -63,6 +63,8 @@ function prepareDir(dir: string, chosen: boolean): void {
 export function register(e: ServerEntry): () => void {
   const dir = registryDir(process.env, homedir());
   prepareDir(dir, Boolean(process.env.PAGECREW_HOME));
+  // Servers that were killed could not withdraw their own entries.
+  listServers();
 
   // One process can hold several servers, so the PID alone is not enough.
   const id = `${e.pid}-${randomBytes(8).toString("hex")}`;

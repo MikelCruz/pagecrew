@@ -67,6 +67,13 @@ describe("registryDir", () => {
 });
 
 describe("register", () => {
+  it("cleans the entries of dead processes", () => {
+    plant("gone.json", entry({ pid: deadPid() }));
+    register(entry());
+    expect(readdirSync(dir)).not.toContain("gone.json");
+    expect(readdirSync(dir)).toHaveLength(1);
+  });
+
   it("writes one private file in a private folder, with no leftovers", () => {
     register(entry());
     const files = readdirSync(dir);
